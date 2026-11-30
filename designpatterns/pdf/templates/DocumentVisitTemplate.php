@@ -63,8 +63,8 @@ class DocumentVisitTemplate implements PdfTemplateInterface
             </head>
             <body>
                 {$header}
-                {$content}
                 {$footer}
+                {$content}
             </body>
             </html>
         HTML;

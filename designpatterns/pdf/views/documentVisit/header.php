@@ -68,4 +68,21 @@
         Máximo 3 Días; Los Gafetes de Acceso se entregan y regresan a Seguridad Patrimonial Diariamente; Para permisos por mas de tres días y para realizar trabajos se deberá asistir al Curso de Inducción
         a la Seguridad el cual se imparte solo en días Lunes y Jueves de cada semana de 08:00 a 12:00 del día.
     </p>
+    <table id='veh' width='100%'  style='border:0.5px solid'>
+        <thead>
+            <tr class='bg-info'>            
+                <th scope='col' align='center' bgcolor='gold'>EMPRESA VISITANTE</th>
+            </tr>                              
+        </thead>
+    </table>
+    <table id='veh' width='100%'  style='border:0.5px solid'>
+        <thead>
+            <tr>            
+                <th scope='col' align='center' width='40%'  bgcolor='gray'>Nombre de los visitantes</th>
+                <th scope='col' align='center' bgcolor='gray'>No de Gafete</th>
+                <th scope='col' align='center' bgcolor='gray'>No. IMSS */ Gastos Medicos Mayores*</th>
+                <th scope='col' align='center' bgcolor='gray'>No. Identificación* (No. Credencial IFE)</th>
+            </tr>
+        </thead>
+    </table>
 </div>

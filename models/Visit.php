@@ -8,8 +8,10 @@ class Visit
     public int $folio_visita;
     public string $ine;
     public string $nss;
-    public string $archivo_ine;
-    public string $archivo_nss;
+    public string $archivo_nombre_ine;
+    public string $archivo_nombre_nss;
+    public string $archivo_path_ine;
+    public string $archivo_path_nss;
     public string $fecha_registro;
 
     public function __construct(
@@ -18,8 +20,10 @@ class Visit
         int $folio_visita,
         string $ine,
         string $nss,
-        string $archivo_ine,
-        string $archivo_nss,
+        string $archivo_nombre_ine,
+        string $archivo_nombre_nss,
+        string $archivo_path_ine,
+        string $archivo_path_nss,
         string $fecha_registro
     ) {
         $this->visita_grupal_id = $visita_grupal_id;
@@ -27,8 +31,10 @@ class Visit
         $this->folio_visita = $folio_visita;
         $this->ine = $ine;
         $this->nss = $nss;
-        $this->archivo_ine = $archivo_ine;
-        $this->archivo_nss = $archivo_nss;
+        $this->archivo_nombre_ine = $archivo_nombre_ine;
+        $this->archivo_nombre_nss = $archivo_nombre_nss;
+        $this->archivo_path_ine = $archivo_path_ine;
+        $this->archivo_path_nss = $archivo_path_nss;
         $this->fecha_registro = $fecha_registro;
     }
 
@@ -40,8 +46,10 @@ class Visit
             'folio_visita' => $this->folio_visita,
             'ine' => $this->ine,
             'nss' => $this->nss,
-            'archivo_ine' => $this->archivo_ine,
-            'archivo_nss' => $this->archivo_nss,
+            'archivo_nombre_ine' => $this->archivo_nombre_ine,
+            'archivo_nombre_nss' => $this->archivo_nombre_nss,
+            'archivo_path_ine' => $this->archivo_path_ine,
+            'archivo_path_nss' => $this->archivo_path_nss,
             'fecha_registro' => $this->fecha_registro
         ];
     }

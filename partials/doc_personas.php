@@ -67,7 +67,7 @@ include "config/config.php";
 
 use App\Utilities\Env;
 
-Env::load(dirname(__DIR__) . '/.env');
+Env::load(dirname(__DIR__) . '/.env'); 
 
 if(($_SESSION['LoggedIn']) <> ''){
    

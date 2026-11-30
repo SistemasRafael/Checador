@@ -4,8 +4,10 @@ CREATE TABLE arg_visita_grupal (
     nombre_completo VARCHAR(255) NOT NULL,
     ine VARCHAR(50) NOT NULL,
     nss VARCHAR(50) NOT NULL,
-    archivo_ine VARCHAR(255) NOT NULL,
-    archivo_nss VARCHAR(255) NOT NULL,
+    archivo_nombre_ine VARCHAR(1000) NOT NULL,
+    archivo_nombre_nss VARCHAR(1000) NOT NULL,
+    archivo_path_ine VARCHAR(1000) NOT NULL,
+    archivo_path_nss VARCHAR(1000) NOT NULL,
     fecha_registro TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (visita_grupal_id),

@@ -227,4 +227,31 @@ class DocumentVisitRepository
 
         return $data;
     }
+
+    public function getFolioVisitaBy(int $trnId): int
+    {
+        $stmt = $this->mysqli->prepare("
+            SELECT folio
+            FROM arg_entradas
+            WHERE trn_id = ?
+            LIMIT 1
+        ");
+
+        $stmt->bind_param(
+            "i",
+            $trnId
+        );
+
+        $stmt->execute();
+
+        $result = $stmt->get_result();
+
+        if ($result->num_rows === 0) {
+            return 0;
+        }
+
+        $row = $result->fetch_assoc();
+
+        return (int)$row['folio'];
+    }
 }

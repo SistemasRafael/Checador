@@ -5,7 +5,6 @@ use App\Utilities\Env;
 use App\DesignPatterns\Mail\MailService;
 use App\DesignPatterns\Mail\Providers\PHPMailerProvider;
 use App\DesignPatterns\Mail\Templates\VisitRequestEmail;
-use App\Models\Visit;
 use App\Repositories\VisitRepository; 
 use App\Services\VisitService;
 use App\Enums\ActividadEnum;
@@ -335,29 +334,62 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
     }
 
     function agregarVisitante() {
-        const nombre = document.getElementById("nombre_visitante").value;
-        const ine = document.getElementById("ine_visitante").value.toUpperCase();
-        const nss = document.getElementById("nss_visitante").value.toUpperCase();
-        const archivoIne = document.getElementById("archivo_ine_visitante").files[0];
-        const archivoNss = document.getElementById("archivo_nss_visitante").files[0];
 
-        const visitante = {
-            Indice: (visitantes.length + 1),
-            nombre_completo : nombre,
-            ine: ine,
-            nss: nss,
-            archivo_ine: archivoIne?.name,
-            archivo_nss: archivoNss?.name
+        const formData = new FormData();
+
+        formData.append('action', 'add');
+        formData.append('nombre_completo', $('#nombre_visitante').val());
+        formData.append('ine', $('#ine_visitante').val());
+        formData.append('nss', $('#nss_visitante').val());
+
+        const archivoIne = $('#archivo_ine_visitante')[0].files[0];
+        const archivoNss = $('#archivo_nss_visitante')[0].files[0];
+        
+        if (archivoIne) {
+            formData.append('archivo_ine', archivoIne);
+            formData.append('archivo_nombre_ine', archivoIne.name);
+        }
+
+        if (archivoNss) {
+            formData.append('archivo_nss', archivoNss);
+            formData.append('archivo_nombre_nss', archivoNss.name);
+        }
+
+        let visitante = {
+            visita_grupal_id: 0,
+            nombre_completo: $('#nombre_visitante').val(),
+            ine: $('#ine_visitante').val(),
+            nss: $('#nss_visitante').val(),
+            archivo_nombre_ine: archivoIne.name,
+            archivo_nombre_nss: archivoNss.name
         };
 
-        visitantes.push(visitante);
-        pintarTablaVisitantes();
-        limpiarFormulario();
-        document.getElementById('visitantes_json').value = JSON.stringify(visitantes);
-        document.getElementById('visitantes_json').value = JSON.stringify(visitantes);
-        console.log(document.getElementById('numero-visitantes'));
-        document.getElementById('numero-visitantes').textContent = visitantes.length;
+        $.ajax({
+            url: 'VisitController.php',
+            type: 'POST',
+            data: formData,
+            processData: false,
+            contentType: false,
+            dataType: 'json'
+        })
+        .done(function(response){
+            if(response.success) {
+                visitante['visita_grupal_id'] = response.data.id;
+                visitantes.push(visitante);
+                pintarTablaVisitantes();
+                limpiarFormulario();
+                document.getElementById('visitantes_json').value = JSON.stringify(visitantes);
+                document.getElementById('numero-visitantes').textContent = visitantes.length;
+            }
+            else {
+                alert(response.message);
+            }
+        })
+        .fail(function(xhr){
+            console.log(xhr.responseText);
+        });
     }
+
 
     function pintarTablaVisitantes() {
         const tbody = document.querySelector("#tblVisitantes tbody");
@@ -380,17 +412,17 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
                     </td>
                     <td>
                         <i class="fa fa-file-pdf-o text-danger"></i>
-                        ${visitante.archivo_ine || 'Sin archivo'}
+                        ${visitante.archivo_nombre_ine || 'Sin archivo'}
                     </td>
                     <td>
                         <i class="fa fa-file-pdf-o text-danger"></i>
-                        ${visitante.archivo_nss || 'Sin archivo'}
+                        ${visitante.archivo_nombre_nss || 'Sin archivo'}
                     </td>
                     <td class="text-center">
                         <button
                             type="button"
                             class="btn btn-danger btn-sm"
-                            onclick="eliminarVisitante(${visitante.Indice})">
+                            onclick="eliminarVisitante(${visitante.visita_grupal_id})">
                             <i class="fa fa-trash"></i>
                             Eliminar
                         </button>
@@ -403,13 +435,30 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
     function eliminarVisitante(visitante_id) {
         if (confirm("Desea Eliminar el registro?") == true) {
             const visitante = {
+                action: 'delete',
                 visita_grupal_id: visitante_id,
             };
 
-            const indice = visitantes.findIndex(visitante => visitante.visitante_id === visitante_id);
-            visitantes.splice(indice, 1);
-            pintarTablaVisitantes();
-            document.getElementById('numero-visitantes').textContent = visitantes.length;
+            $.ajax({
+                url: 'VisitController.php',
+                type: 'POST',
+                dataType: 'json',
+                data: visitante
+            })
+            .done(function(response){
+                if(response.success) {
+                    const indice = visitantes.findIndex(visitante => visitante.visitante_id === visitante_id);
+                    visitantes.splice(indice, 1);
+                    pintarTablaVisitantes();
+                    document.getElementById('numero-visitantes').textContent = visitantes.length;
+                }
+                else {
+                    alert(response.message);
+                }
+            })
+            .fail(function(xhr, status, error) {
+                console.error(error);
+            });
         }
     }
 
@@ -1321,24 +1370,53 @@ if (isset($_POST['visita'])) {
                                         FROM `arg_entradas_herramientas` 
                                         LEFT JOIN arg_herramientas ON arg_herramientas.herr_id = arg_entradas_herramientas.herr_id
                                         WHERE trn_id_rel = ".$trn_id) or die(mysqli_error($mysqli)); 
-                                        
-        if (!empty($visitGroup) && 
-            $visitPurpose === ActividadEnum::VisitaGrupal->value) {
-            $visits = array_map(fn($item) => new Visit(
-                        visita_grupal_id: 0,
-                        nombre_completo: $item['nombre_completo'],
-                        folio_visita: (int)($folioVisita ?? '0'),
-                        ine: $item['ine'],
-                        nss: $item['nss'],
-                        archivo_ine: $item['archivo_ine'],
-                        archivo_nss: $item['archivo_nss'],
-                        fecha_registro: ''
-                    ),
-                    $visitGroup
-                );
+        $html_visita_grupal = "";                             
+        if (!empty($visitGroup) && $visitPurpose === ActividadEnum::VisitaGrupal->value) {
+            $visitaGrupalIds = array_map(
+                fn($item) => (int)$item['visita_grupal_id'],
+                $visitGroup
+            );
 
-            $visitService = new VisitService(new VisitRepository($mysqli));
-            $visitService->addMultiVisits($visits);
+            $visitService = new VisitService(
+                new VisitRepository($mysqli)
+            );
+
+            $visitService->UpdateMultiFolioVisita(
+                $visitaGrupalIds,
+                (int)$folioVisita
+            );
+
+            $visits = $visitService->GetByFolioVisita(
+                (int)$folioVisita
+            );
+
+            $html_visita_grupal = "
+                <table class='table table-bordered' id='group-visit'>
+                    <thead>
+                        <tr class='bg-info'>
+                            <th scope='col'>Nombre</th>
+                            <th scope='col'>INE</th>
+                            <th scope='col'>NSS</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            ";
+
+            foreach ($visits as $visit) {
+
+                $html_visita_grupal .= "
+                    <tr>
+                        <td>{$visit->nombre_completo}</td>
+                        <td>{$visit->ine}</td>
+                        <td>{$visit->nss}</td>
+                    </tr>
+                ";
+            }
+
+            $html_visita_grupal .= "
+                    </tbody>
+                </table>
+            ";
         }
 ?>
         <div class="container">
@@ -1364,7 +1442,7 @@ if (isset($_POST['visita'])) {
                 $html_m = "<table class='table table-bordered' id='motivos'>
                                 <thead>
                                 <tr class='bg-info'>            
-                                    <th scope='col'>Motivos de la Visita</th>
+                                    <th scope='col'>Motivos de la Visita1</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -1375,6 +1453,7 @@ if (isset($_POST['visita'])) {
                     }
 
                     $html_m.="</td></tbody></table>";
+
                     $html_c = "<table class='table table-bordered' id='comentarios'>
                                 <thead>
                                 <tr>            
@@ -1444,6 +1523,7 @@ if (isset($_POST['visita'])) {
 
                     echo ("$html_en");
                     echo ("$html_m");
+                    echo ("$html_visita_grupal");
                     echo ("$html_c");
                     echo ("$html_v");
                     echo ("$html_veh");
