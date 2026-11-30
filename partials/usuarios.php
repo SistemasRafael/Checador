@@ -90,8 +90,7 @@ $num = 0;
                 $html_det .= "<td>" . $fila['mina'] . "</td>";
                 $html_det .= "<td> <button type='button' class='btn btn-info' style='width:7vmin;'";
                 $html_det .= " name='agregar_material' data-id='$u_id' data-toggle='modal' data-target='#ModalEditar'";
-                $html_det .= "><span class='fa fa-pencil'>  </span>
-                                    </button>
+                $html_det .= ">Editar</button>
                                 </td>";
                 $html_det .= "<td> <button type='button' class='btn $css' style='width:12vmin;' onclick='activo($u_id,$estado)'>$texto</td>";
                 $html_det .= "<td> <button type='button' class='btn btn-info' style='width:12vmin;'";

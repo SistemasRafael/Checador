@@ -1,149 +1,157 @@
 <?php
-    require_once __DIR__ . '/../vendor/autoload.php';
-    require_once __DIR__ . '/../config/Env.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 
-    require_once __DIR__ . '/../mail/MailService.php';
-    require_once __DIR__ . '/../mail/providers/PHPMailerProvider.php';
-    require_once __DIR__ . '/../mail/templates/VisitRequestEmail.php';
+use App\Utilities\Env;
+use App\DesignPatterns\Mail\MailService;
+use App\DesignPatterns\Mail\Providers\PHPMailerProvider;
+use App\DesignPatterns\Mail\Templates\VisitRequestEmail;
+use App\Repositories\VisitRepository; 
+use App\Services\VisitService;
+use App\Enums\ActividadEnum;
+use App\DesignPatterns\Validation\FormValidator;
+use App\DesignPatterns\Validation\Rules\ValidDateRule;
+use App\DesignPatterns\Validation\Rules\RequiredFieldNumberRule;
+use App\DesignPatterns\Validation\Rules\ConditionalRequiredFieldRule;
+use App\DesignPatterns\Mail\DTO\EmailMessageDTO;
+
+$u_id = $_SESSION['u_id'];
+$trn_id_rel = $_POST['trn_id'] ?? '';
+date_default_timezone_set('America/Phoenix');
+Env::load(dirname(__DIR__) . '/.env');
+
+function enviar(string $atiende_correo, 
+                string $folio, 
+                string $proveedor,
+                string $empresa, 
+                string $fecha, 
+                int $trn_id)
+{
+    $template = new VisitRequestEmail([
+        'folio' => $folio,
+        'proveedor' => $proveedor,
+        'empresa' => $empresa,
+        'fecha' => $fecha,
+        'app_url' => Env::get('APP_URL')."print_doc.php?trn_id={$trn_id}"
+    ]);
+
+    $mailService = new MailService(new PHPMailerProvider()); 
+
+    $message = new EmailMessageDTO(
+        to: [$atiende_correo],
+        subject: $template->subject(),
+        body:  $template->render(),
+        cc: [
+            'bitacora@heliostarmetals.com'
+        ]
+    );
+
+    $mailService->send($message);
+}
+
+if(isset($_POST['subir_poliza'])) {
+    $placa  = $_POST['placa'];
+    $marca  = $_POST['marca'];
+    $modelo = $_POST['modelo'];
+    $color  = $_POST['color'];
+    $poliza = $_POST['poliza'];
+    $expira_veh = $_POST['expira_veh'];
+    $path_pol = $_POST['path_pol'];
+    $org_id = $_SESSION['org_id'];
+
+    $id_max_ve = $mysqli->query("SELECT max(veh_id) FROM arg_vehiculos");
+    $id_maximo = $id_max_ve->fetch_array(MYSQLI_ASSOC);
+    $id_max_veh = $id_maximo['max(veh_id)'];
+    $id_max_veh = $id_max_veh + 1;
+
+    $placa_dup = $mysqli->query("SELECT placas FROM arg_vehiculos WHERE placas = '".$placa."'");
+    $placa_dupli = $placa_dup->fetch_array(MYSQLI_ASSOC);
+    $placa_duplic = $placa_dupli['placas'];
+    $placa_duplicada = $placa_duplic;
+
+    $archivo = $_FILES['pol_vehi']['name'];
+    $dest  = 'upload/vehiculos/'; 
+    $desti = rtrim($dest).$archivo;
+    copy($_FILES['pol_vehi']['tmp_name'],$desti);
     
-    $u_id = $_SESSION['u_id'];
-    $trn_id_rel = $_POST['trn_id'] ?? '';
-    date_default_timezone_set('America/Phoenix');
-    Env::load(dirname(__DIR__) . '/.env');
-
-    function enviar(string $atiende_correo, 
-                    string $folio, 
-                    string $proveedor,
-                    string $empresa, 
-                    string $fecha, 
-                    int $trn_id)
-    {
-        $template = new VisitRequestEmail([
-            'folio' => $folio,
-            'proveedor' => $proveedor,
-            'empresa' => $empresa,
-            'fecha' => $fecha,
-            'app_url' => Env::get('APP_URL')."print_doc.php?trn_id={$trn_id}"
-        ]);
-
-        $mailService = new MailService(new PHPMailerProvider());
-
-        $message = new EmailMessageDTO(
-            to: [$atiende_correo],
-            subject: $template->subject(),
-            body:  $template->render(),
-            cc: [
-                'bitacora@heliostarmetals.com'
-            ]
-        );
-
-        $mailService->send($message);
+    if (isset($placa)) {
+        $query = "INSERT INTO arg_vehiculos (veh_id, placas, marca, modelo, color, poliza, org_id, path, fecha_expira ) 
+                VALUES ($id_max_veh, '$placa', '$marca', '$modelo', '$color', '$poliza', $org_id, '$desti', '$expira_veh')";
+        $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));
+        $resultado = $mysqli->query("SELECT veh_id, placas, marca FROM arg_vehiculos WHERE org_id = ".$org_id." ORDER BY veh_id DESC") or die(mysqli_error($mysqli));
     }
+}
 
-    if(isset($_POST['subir_poliza'])) {
-        $placa  = $_POST['placa'];
-        $marca  = $_POST['marca'];
-        $modelo = $_POST['modelo'];
-        $color  = $_POST['color'];
-        $poliza = $_POST['poliza'];
-        $expira_veh = $_POST['expira_veh'];
-        $path_pol = $_POST['path_pol'];
-        $org_id = $_SESSION['org_id'];
+if ($trn_id_rel <> '' || $trn_id_rel > 0) {
+    $mysqli -> set_charset("utf8");
+    $datos_v = $mysqli->query("SELECT arg_actividad.nombre 
+                                FROM arg_entradas_actividad 
+                                LEFT JOIN arg_actividad ON arg_actividad.act_id = arg_entradas_actividad.act_id
+                                WHERE trn_id_rel = ".$trn_id_rel) or die(mysqli_error($mysqli)); 
 
-        $id_max_ve = $mysqli->query("SELECT max(veh_id) FROM arg_vehiculos");
-        $id_maximo = $id_max_ve->fetch_array(MYSQLI_ASSOC);
-        $id_max_veh = $id_maximo['max(veh_id)'];
-        $id_max_veh = $id_max_veh + 1;
+    $datos_e = $mysqli->query("SELECT 
+                                    folio, 
+                                    fecha_inicio, 
+                                    fecha_final, 
+                                    arg_empr_unidades.nombre AS unidad, 
+                                    arg_entradas.unidad_id AS unidad_id, 
+                                    arg_usuarios.nombre AS usuario,
+                                    arg_entradas.comentario
+                                FROM `arg_entradas` 
+                                LEFT JOIN arg_entradas_detalle ON arg_entradas_detalle.trn_id_rel = arg_entradas.trn_id
+                                LEFT  JOIN arg_empr_unidades ON arg_empr_unidades.unidad_id = arg_entradas.unidad_id
+                                LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id
+                                WHERE trn_id = ".$trn_id_rel) or die(mysqli_error($mysqli));
+    $entrada = $datos_e->fetch_assoc();
 
-        $placa_dup = $mysqli->query("SELECT placas FROM arg_vehiculos WHERE placas = '".$placa."'");
-        $placa_dupli = $placa_dup->fetch_array(MYSQLI_ASSOC);
-        $placa_duplic = $placa_dupli['placas'];
-        $placa_duplicada = $placa_duplic;
+    $datos_areas = $mysqli->query("SELECT
+                                        ear.area_id, 
+                                        ua.area, 
+                                        uar.email AS encargado_area
+                                    FROM `arg_entradas_areas` ear
+                                    LEFT JOIN arg_entradas e ON e.trn_id = ear.trn_id_rel
+                                    LEFT JOIN arg_unidades_areas ua ON ear.area_id = ua.area_id AND ua.unidad_id = e.unidad_id
+                                    LEFT JOIN arg_usuarios AS uar ON uar.u_id = ua.u_id
+                                    WHERE ear.trn_id_rel = ".$trn_id_rel) or die(mysqli_error($mysqli));
 
-        $archivo = $_FILES['pol_vehi']['name'];
-        $dest  = 'upload/vehiculos/'; 
-        $desti = rtrim($dest).$archivo;
-        copy($_FILES['pol_vehi']['tmp_name'],$desti);
-        
-        if (isset($placa)) {
-            $query = "INSERT INTO arg_vehiculos (veh_id, placas, marca, modelo, color, poliza, org_id, path, fecha_expira ) 
-                    VALUES ($id_max_veh, '$placa', '$marca', '$modelo', '$color', '$poliza', $org_id, '$desti', '$expira_veh')";
-            $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));
-            $resultado = $mysqli->query("SELECT veh_id, placas, marca FROM arg_vehiculos WHERE org_id = ".$org_id." ORDER BY veh_id DESC") or die(mysqli_error($mysqli));
-        }
-    }
+    $datos_at = $mysqli->query("SELECT
+                                    arg_usuarios.nombre AS atiende
+                                FROM `arg_entradas`                                         
+                                LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id_atie
+                                WHERE trn_id = ".$trn_id_rel) or die(mysqli_error($mysqli));
+    $usuario_atiende = $datos_at->fetch_assoc();
 
-    if ($trn_id_rel <> '' || $trn_id_rel > 0) {
-        $mysqli -> set_charset("utf8");
-        $datos_v = $mysqli->query("SELECT arg_actividad.nombre 
-                                    FROM arg_entradas_actividad 
-                                    LEFT JOIN arg_actividad ON arg_actividad.act_id = arg_entradas_actividad.act_id
-                                    WHERE trn_id_rel = ".$trn_id_rel) or die(mysqli_error($mysqli)); 
+    $datos_res = $mysqli->query("SELECT arg_usuarios.nombre AS responsable
+                                FROM `arg_entradas`                                         
+                                LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id_resp
+                                WHERE trn_id = ".$trn_id_rel) or die(mysqli_error($mysqli));
+    $usuario_resp = $datos_res->fetch_assoc();     
 
-        $datos_e = $mysqli->query("SELECT 
-                                        folio, 
-                                        fecha_inicio, 
-                                        fecha_final, 
-                                        arg_empr_unidades.nombre AS unidad, 
-                                        arg_entradas.unidad_id AS unidad_id, 
-                                        arg_usuarios.nombre AS usuario,
-                                        arg_entradas.comentario
-                                    FROM `arg_entradas` 
-                                    LEFT JOIN arg_entradas_detalle ON arg_entradas_detalle.trn_id_rel = arg_entradas.trn_id
-                                    LEFT  JOIN arg_empr_unidades ON arg_empr_unidades.unidad_id = arg_entradas.unidad_id
-                                    LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id
-                                    WHERE trn_id = ".$trn_id_rel) or die(mysqli_error($mysqli));
-        $entrada = $datos_e->fetch_assoc();
+    $visitantes = $mysqli->query("SELECT 
+                                    arg_usuarios.nombre AS visitante, 
+                                    usuarios_doc.imss AS ine
+                                FROM `arg_entradas_detalle`                                         
+                                LEFT JOIN arg_usuarios ON arg_entradas_detalle.usuario_id = arg_usuarios.u_id
+                                LEFT JOIN usuarios_doc ON usuarios_doc.u_id = arg_entradas_detalle.usuario_id AND tipo_id = 2
+                                WHERE trn_id_rel =  ".$trn_id_rel) or die(mysqli_error($mysqli));
 
-        $datos_areas = $mysqli->query("SELECT
-                                            ear.area_id, 
-                                            ua.area, 
-                                            uar.email AS encargado_area
-                                        FROM `arg_entradas_areas` ear
-                                        LEFT JOIN arg_entradas e ON e.trn_id = ear.trn_id_rel
-                                        LEFT JOIN arg_unidades_areas ua ON ear.area_id = ua.area_id AND ua.unidad_id = e.unidad_id
-                                        LEFT JOIN arg_usuarios AS uar ON uar.u_id = ua.u_id
-                                        WHERE ear.trn_id_rel = ".$trn_id_rel) or die(mysqli_error($mysqli));
+    $vehiculos = $mysqli->query("SELECT 
+                                    arg_usuarios_documentos.nombre, 
+                                    arg_usuarios_documentos.fecha_expira, 
+                                    arg_vehiculos.marca, 
+                                    arg_vehiculos.modelo, 
+                                    arg_vehiculos.placas
+                                FROM `arg_entradas` 
+                                LEFT JOIN arg_vehiculos ON arg_vehiculos.veh_id = arg_entradas.veh_id
+                                LEFT JOIN arg_usuarios_documentos ON arg_entradas.usuario_id = arg_usuarios_documentos.u_id AND tipo_id = 3 AND arg_usuarios_documentos.activo = 1
+                                WHERE trn_id = ".$trn_id_rel) or die(mysqli_error($mysqli));
 
-        $datos_at = $mysqli->query("SELECT
-                                        arg_usuarios.nombre AS atiende
-                                    FROM `arg_entradas`                                         
-                                    LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id_atie
-                                    WHERE trn_id = ".$trn_id_rel) or die(mysqli_error($mysqli));
-        $usuario_atiende = $datos_at->fetch_assoc();
-
-        $datos_res = $mysqli->query("SELECT arg_usuarios.nombre AS responsable
-                                    FROM `arg_entradas`                                         
-                                    LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id_resp
-                                    WHERE trn_id = ".$trn_id_rel) or die(mysqli_error($mysqli));
-        $usuario_resp = $datos_res->fetch_assoc();     
-
-        $visitantes = $mysqli->query("SELECT 
-                                        arg_usuarios.nombre AS visitante, 
-                                        usuarios_doc.imss AS ine
-                                    FROM `arg_entradas_detalle`                                         
-                                    LEFT JOIN arg_usuarios ON arg_entradas_detalle.usuario_id = arg_usuarios.u_id
-                                    LEFT JOIN usuarios_doc ON usuarios_doc.u_id = arg_entradas_detalle.usuario_id AND tipo_id = 2
-                                    WHERE trn_id_rel =  ".$trn_id_rel) or die(mysqli_error($mysqli));
-
-        $vehiculos = $mysqli->query("SELECT 
-                                        arg_usuarios_documentos.nombre, 
-                                        arg_usuarios_documentos.fecha_expira, 
-                                        arg_vehiculos.marca, 
-                                        arg_vehiculos.modelo, 
-                                        arg_vehiculos.placas
-                                    FROM `arg_entradas` 
-                                    LEFT JOIN arg_vehiculos ON arg_vehiculos.veh_id = arg_entradas.veh_id
-                                    LEFT JOIN arg_usuarios_documentos ON arg_entradas.usuario_id = arg_usuarios_documentos.u_id AND tipo_id = 3 AND arg_usuarios_documentos.activo = 1
-                                    WHERE trn_id = ".$trn_id_rel) or die(mysqli_error($mysqli));
-
-        $herramientas = $mysqli->query("SELECT 
-                                            arg_entradas_herramientas.cantidad, 
-                                            arg_herramientas.nombre, 
-                                            arg_herramientas.marca
-                                        FROM `arg_entradas_herramientas` 
-                                        LEFT JOIN arg_herramientas ON arg_herramientas.herr_id = arg_entradas_herramientas.herr_id
-                                        WHERE trn_id_rel = ".$trn_id_rel) or die(mysqli_error($mysqli));       
+    $herramientas = $mysqli->query("SELECT 
+                                        arg_entradas_herramientas.cantidad, 
+                                        arg_herramientas.nombre, 
+                                        arg_herramientas.marca
+                                    FROM `arg_entradas_herramientas` 
+                                    LEFT JOIN arg_herramientas ON arg_herramientas.herr_id = arg_entradas_herramientas.herr_id
+                                    WHERE trn_id_rel = ".$trn_id_rel) or die(mysqli_error($mysqli));       
 ?>
     <div class="container">
         <h3><?php echo ("Folio Visita: ".$entrada['folio']); ?></h3>
@@ -247,14 +255,15 @@
             }
 
             $html_veh.="</tbody></table>";
-            echo $html_en;
-            echo $html_m;
-            echo $html_c;
-            echo $html_v;
-            echo $html_veh;
+
+            echo ("$html_en");
+            echo ("$html_m");
+            echo ("$html_c");
+            echo ("$html_v");
+            echo ("$html_veh");
         ?>
         <div class="container">
-           <div class="col-4 col-md-11 col-lg-11">
+            <div class="col-4 col-md-11 col-lg-11">
                 <div class="col-4 col-md-4 col-lg-4">
                     <form method="post" action="print_doc.php?trn_id=<?php echo $trn_id_rel;  ?>" target="_blank" name="Printform" id="Printform">  
                         <fieldset>  
@@ -279,7 +288,7 @@
             </div>
         </div>
 <?php
-    }
+}
 ?> 
 
 <script>
@@ -287,7 +296,7 @@
     var count_click2 = 0;
     var count_click4 = 0;
     var count_click5 = 0;
-    let visitantes = [];
+    var visitantes = [];
 
     document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('#AddVisitors input').forEach(control => {
@@ -324,43 +333,62 @@
     }
 
     function agregarVisitante() {
-        const nombre = document.getElementById("nombre_visitante").value;
-        const ine = document.getElementById("ine_visitante").value.toUpperCase();
-        const nss = document.getElementById("nss_visitante").value.toUpperCase();
-        const archivoIne = document.getElementById("archivo_ine_visitante").files[0];
-        const archivoNss = document.getElementById("archivo_nss_visitante").files[0];
 
-        const visitante = {
-            action: 'guardar',
-            visita_id: 1,
-            nombre: nombre,
-            ine: ine,
-            nss: nss,
-            archivoIne: 'archivoIne',
-            archivoNss: 'archivoNss'
+        const formData = new FormData();
+
+        formData.append('action', 'add');
+        formData.append('nombre_completo', $('#nombre_visitante').val());
+        formData.append('ine', $('#ine_visitante').val());
+        formData.append('nss', $('#nss_visitante').val());
+
+        const archivoIne = $('#archivo_ine_visitante')[0].files[0];
+        const archivoNss = $('#archivo_nss_visitante')[0].files[0];
+        
+        if (archivoIne) {
+            formData.append('archivo_ine', archivoIne);
+            formData.append('archivo_nombre_ine', archivoIne.name);
+        }
+
+        if (archivoNss) {
+            formData.append('archivo_nss', archivoNss);
+            formData.append('archivo_nombre_nss', archivoNss.name);
+        }
+
+        let visitante = {
+            visita_grupal_id: 0,
+            nombre_completo: $('#nombre_visitante').val(),
+            ine: $('#ine_visitante').val(),
+            nss: $('#nss_visitante').val(),
+            archivo_nombre_ine: archivoIne.name,
+            archivo_nombre_nss: archivoNss.name
         };
 
         $.ajax({
-            url: 'VisitantesController.php',
+            url: 'VisitController.php',
             type: 'POST',
-            dataType: 'json',
-            data: visitante
+            data: formData,
+            processData: false,
+            contentType: false,
+            dataType: 'json'
         })
-        .done(function(respuesta){
-            if(respuesta.success) {
-                visitante['visitante_id'] = respuesta.data.id;
+        .done(function(response){
+            if(response.success) {
+                visitante['visita_grupal_id'] = response.data.id;
                 visitantes.push(visitante);
                 pintarTablaVisitantes();
                 limpiarFormulario();
+                document.getElementById('visitantes_json').value = JSON.stringify(visitantes);
+                document.getElementById('numero-visitantes').textContent = visitantes.length;
             }
             else {
-                alert(respuesta.message);
+                alert(response.message);
             }
         })
-        .fail(function(xhr, status, error) {
-            console.error(error);
+        .fail(function(xhr){
+            console.log(xhr.responseText);
         });
     }
+
 
     function pintarTablaVisitantes() {
         const tbody = document.querySelector("#tblVisitantes tbody");
@@ -369,7 +397,7 @@
             tbody.innerHTML += `
                 <tr>
                     <td>
-                        <strong>${visitante.nombre}</strong>
+                        <strong>${visitante.nombre_completo}</strong>
                     </td>
                     <td>
                         <span class="badge badge-info">
@@ -383,17 +411,17 @@
                     </td>
                     <td>
                         <i class="fa fa-file-pdf-o text-danger"></i>
-                        ${visitante.archivoIne?.name || 'Sin archivo'}
+                        ${visitante.archivo_nombre_ine || 'Sin archivo'}
                     </td>
                     <td>
                         <i class="fa fa-file-pdf-o text-danger"></i>
-                        ${visitante.archivoNss?.name || 'Sin archivo'}
+                        ${visitante.archivo_nombre_nss || 'Sin archivo'}
                     </td>
                     <td class="text-center">
                         <button
                             type="button"
                             class="btn btn-danger btn-sm"
-                            onclick="eliminarVisitante(${visitante.visitante_id})">
+                            onclick="eliminarVisitante(${visitante.visita_grupal_id})">
                             <i class="fa fa-trash"></i>
                             Eliminar
                         </button>
@@ -406,24 +434,25 @@
     function eliminarVisitante(visitante_id) {
         if (confirm("Desea Eliminar el registro?") == true) {
             const visitante = {
-                action: 'eliminar',
-                visitante_id: visitante_id,
+                action: 'delete',
+                visita_grupal_id: visitante_id,
             };
 
             $.ajax({
-                url: 'VisitantesController.php',
+                url: 'VisitController.php',
                 type: 'POST',
                 dataType: 'json',
                 data: visitante
             })
-            .done(function(respuesta){
-                if(respuesta.success) {
+            .done(function(response){
+                if(response.success) {
                     const indice = visitantes.findIndex(visitante => visitante.visitante_id === visitante_id);
                     visitantes.splice(indice, 1);
                     pintarTablaVisitantes();
+                    document.getElementById('numero-visitantes').textContent = visitantes.length;
                 }
                 else {
-                    alert(respuesta.message);
+                    alert(response.message);
                 }
             })
             .fail(function(xhr, status, error) {
@@ -485,8 +514,14 @@
         }
     }
 
-    function error_fecha() {
-        alert('Debe seleccionar una fecha para su visita. Por favor reintente.')
+    function showErrorMessage(texto) {
+        alert(texto)
+        var print_dr = '<?php echo "\app.php"?>';                
+        window.location.href = print_dr;
+    }
+
+    function ShouldAddVisit() {
+        alert('Debe seleccionar visitantes para la opcion seleccionada "Visita Grupa".')
         var print_dr = '<?php echo "\app.php"?>';                
         window.location.href = print_dr;
     }
@@ -678,24 +713,33 @@
         htmlTagsH = '';
     }
 
-    function agregarMot() {
+      function agregarMot() {
+
         var htmlTagsM = '';
         count_click4 += 1;   
         var name_id_act = "actividad"+count_click4;        
         htmlTagsM = '<class="container">'
-                        +'<select name="'+name_id_act+'" id="'+name_id_act+'" class="form-control">' 
-                            <?php 
-                                $result_m = $mysqli->query("SELECT 0 AS act_id, 'Motivo de la visita' AS nombre 
-                                                            UNION ALL 
-                                                            SELECT act_id, nombre FROM `arg_actividad`") or die(mysqli_error($mysqli));
 
-                                while ( $row6 = $result_m ->fetch_array(MYSQLI_ASSOC)) {
-                            ?>       
-                            +'<option value="<?php echo $row6['act_id']?>"><?php echo $row6['nombre']?></option>'
-                            <?php }?>
-                        +'</select>'
-                        +'</br>'
-                    +'</div>';
+        +'<select name="'+name_id_act+'" id="'+name_id_act+'" class="form-control">' 
+
+        <?php $result_m = $mysqli->query("SELECT 0 AS act_id, 'Motivo de la visita' AS nombre UNION ALL
+
+                                      SELECT act_id, nombre FROM `arg_actividad`") or die(mysqli_error($mysqli));                             
+
+                              while ( $row6 = $result_m ->fetch_array(MYSQLI_ASSOC)) {
+
+                              ?>       
+
+        +'<option value="<?php echo $row6['act_id']?>"><?php echo $row6['nombre']?></option>'
+
+        <?php }?>
+
+        +'</select>'
+
+         +'</br>'
+
+        +'</div>'
+
         $('#tbmotivo tbody').append(htmlTagsM);
         htmlTagsM = '';
     }
@@ -728,17 +772,44 @@
         var name_id_area = "area0";
         var mina_sel = document.getElementById("organizacion").value;
         $.ajax({
-            url: 'combo_areas.php' ,
-            type: 'POST' ,
-            dataType: 'html',
-            data: {unidad_id:mina_sel, name_id_area:name_id_area},
-        }).done(function(respuesta) {
-            $("#area0").html(respuesta);
-            $('#tbarea tbody').html('');
-            document.getElementById("fecha_inicial").value = '';
-            document.getElementById("fecha_final").value = '';
-        });
+
+            		url: 'combo_areas.php' ,
+
+            		type: 'POST' ,
+
+            		dataType: 'html',
+
+            		data: {unidad_id:mina_sel, name_id_area:name_id_area},
+
+            	})
+
+            	.done(function(respuesta){
+
+            	    //alert(respuesta)
+
+            		$("#area0").html(respuesta);
+
+            		$('#tbarea tbody').html('');
+
+            	    document.getElementById("fecha_inicial").value = '';
+
+            	    document.getElementById("fecha_final").value = '';
+
+              })
+
+        
+
     }
+
+
+
+ </script>
+
+ 
+
+ 
+
+<script>
 
     function ValidaCursos($u_id) {
         var u_id = $u_id;
@@ -1030,254 +1101,358 @@
     </div>
 </div>
 
-<?php
-    $mysqli -> set_charset("utf8");
-    if (isset($_POST['visita'])) {
-        $fecha_ini       = $_POST['fecha_inicial'];
-        $fecha_fin       = $_POST['fecha_final'];
-        $unidad_mina     = $_POST['organizacion'];
-        $empleado_visita = $_POST['empleado'];
-        $empleado_responsable = $_POST['empleado_visita'];    
-        $placas          = $_POST['placas'];
-        //$cantidad1       = $_POST['cantidad_h'];
-        $herr            = $_POST['herr'] ?? '';
-        $comentario_vis  = $_POST['comentario_visita'];
+<?php 
 
-        if ($fecha_ini == '') {
-            echo "<script> error_fecha();</script>";
+$mysqli -> set_charset("utf8");
+
+function GetVisitPurpose(array $post): int {
+    $x = 1;
+    $z = 0;
+    $motivoVista = 0;
+
+    while ($x <> 0) {        
+        $act = 'actividad' . $z;
+        $actividad = (int)($post[$act] ?? '0');
+
+        if ($actividad === 0){
+            $x = 0;
         }
-        else {   
-            $max_trn_id = $mysqli->query("SELECT MAX(trn_id) AS trn_id FROM arg_entradas") or die(mysqli_error($mysqli));
-            $max_trn = $max_trn_id ->fetch_array(MYSQLI_ASSOC);
-            $trn_id = $max_trn['trn_id'];
-            $trn_id = $trn_id +1;
+        else {
+            $motivoVista = (int)($actividad ?? 0);
+            $z++;
+        }
+    }
 
-            if ($placas == '') {
-                $placas = 0;
-            }                
+    return $motivoVista;
+}
 
-            $max_folio_id = $mysqli->query("SELECT MAX(folio) AS folio_max FROM arg_entradas WHERE unidad_id = ".$unidad_mina) or die(mysqli_error($mysqli));
-            $max_folio = $max_folio_id ->fetch_array(MYSQLI_ASSOC);
-            $folio = $max_folio['folio_max'];
-            $folio = $folio + 1;    
-            $hoy = date("Y-m-d H:i:s");
+if (isset($_POST['visita'])) { 
+    $fecha_ini       = $_POST['fecha_inicial'];
+    $fecha_fin       = $_POST['fecha_final'];
+    $unidad_mina     = $_POST['organizacion'];
+    $empleado_visita = $_POST['empleado'];
+    $empleado_responsable = $_POST['empleado_visita'];    
+    $placas          = $_POST['placas'];
+    $herr            = $_POST['herr'] ?? [];
+    $comentario_vis  = $_POST['comentario_visita'];
+    $visitGroup = json_decode($_POST['visitantes_json'] ?? '[]', true);
+    $visitPurpose = GetVisitPurpose($_POST);
 
-            $query = "INSERT INTO arg_entradas (trn_id, folio, fecha, fecha_inicio, fecha_final, unidad_id, usuario_id, usuario_id_atie, usuario_id_resp, veh_id, comentario )
-                        VALUES ($trn_id, $folio, '$hoy', '$fecha_ini', '$fecha_fin', $unidad_mina, $u_id,$empleado_visita, $empleado_responsable, $placas, '$comentario_vis')";
-            $mysqli->query($query);
+    $validator = new FormValidator([
+        new ValidDateRule('fecha_inicial', 'Debes seleccionar una fecha de inicio válida.'),
+        new RequiredFieldNumberRule('visit_reason', 'Debes seleccionar un Motivo de Visita.'),
+        new ConditionalRequiredFieldRule('visit_group', 'visit_reason', 10, 'Debe agregar al menos un visitante.')
+    ]);
 
-            $query = "INSERT INTO arg_entradas_estados (trn_id, estado_id, fecha, comentario )
-                        VALUES ($trn_id, 1, '$hoy', '')";
-            $mysqli->query($query) ;
+    $errors = $validator->validate([
+        'fecha_inicial' => $fecha_ini,
+        'visit_reason' => $visitPurpose,
+        'visit_group' => $visitGroup 
+    ]);
+    
+    if (!empty($errors)) {
+        $errorsJson = json_encode(
+            $errors,
+            JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
+        );
 
-            $x = 1;
-            $z = 0;
-            while ($x <> 0) {        
-                $ac = 'actividad';
-                $act = $ac.$z;
-                $actividad = $_POST[$act] ?? '';
+        echo "<script>
+            const errors = {$errorsJson};
+            showErrorMessage(errors[0]);
+        </script>";
+    }
+    else {
+        $max_trn_id = $mysqli->query("SELECT MAX(trn_id) AS trn_id FROM arg_entradas") or die(mysqli_error($mysqli));
+        $max_trn = $max_trn_id ->fetch_array(MYSQLI_ASSOC);
+        $trn_id = $max_trn['trn_id'];
+        $trn_id = $trn_id +1;
 
-                if ($actividad=='') {
-                    $x = 0;
-                }
-                else {
-                    $query = "INSERT INTO arg_entradas_actividad (trn_id_rel, act_id) 
-                                VALUES ($trn_id, $actividad)";
-                    $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));
-                    $z = $z+1;
-                }
+        if ($placas == '') {
+            $placas = 0;
+        }                
+
+        $max_folio_id = $mysqli->query("SELECT MAX(folio) AS folio_max FROM arg_entradas WHERE unidad_id = ".$unidad_mina) or die(mysqli_error($mysqli));
+        $max_folio = $max_folio_id ->fetch_array(MYSQLI_ASSOC);
+        $folio = $max_folio['folio_max'];
+        $folio = $folio + 1;    
+        $hoy = date("Y-m-d H:i:s");
+
+        $query = "INSERT INTO arg_entradas (trn_id, folio, fecha, fecha_inicio, fecha_final, unidad_id, usuario_id, usuario_id_atie, usuario_id_resp, veh_id, comentario )
+                    VALUES ($trn_id, $folio, '$hoy', '$fecha_ini', '$fecha_fin', $unidad_mina, $u_id,$empleado_visita, $empleado_responsable, $placas, '$comentario_vis')";
+        $mysqli->query($query);
+
+        $query = "INSERT INTO arg_entradas_estados (trn_id, estado_id, fecha, comentario )
+                    VALUES ($trn_id, 1, '$hoy', '')";
+        $mysqli->query($query) ;
+
+        $x = 1;
+        $z = 0;
+        while ($x <> 0) {        
+            $ac = 'actividad';
+            $act = $ac.$z;
+
+            $actividad = $_POST[$act] ?? '';
+
+            if ($actividad==''){
+
+                $x = 0;
             }
-
-            $l = 1;
-            $m = 0;
-            while ($l <> 0){        
-                $ar = 'area';
-                $are = $ar.$m;
-                $area_sel = $_POST[$are] ?? '';
-
-                if ($area_sel==''){
-                    $l = 0;
-                }
-                else{
-                    $query = "INSERT INTO arg_entradas_areas (trn_id_rel, area_id, estado_id, fecha)
-                                VALUES ($trn_id, $area_sel, 1, '$hoy')";
-                    $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));
-                    $m = $m+1;
-                }
+            else {
+                $query = "INSERT INTO arg_entradas_actividad (trn_id_rel, act_id) 
+                            VALUES ($trn_id, $actividad)";
+                $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));
+                $z = $z+1;
             }
+        }
 
-            $i = 1;
-            $p = 1;
-            $proveedores=array();
-            while ($i <> 0){        
-                $pro = 'busqueda_proveedor';
-                $prov = $pro.$p;
-                $p1 = $_POST[$prov] ?? '';
-                if ($p1=='') {
-                    $i = 0;
-                }
-                else {
-                    $query = "INSERT INTO arg_entradas_detalle (trn_id_rel, usuario_id) VALUES ($trn_id, $p1)";
-                    $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));      
-                    $p = $p+1;
-                }
+        $l = 1;
+        $m = 0;
+        while ($l <> 0){        
+            $ar = 'area';
+            $are = $ar.$m;
+
+            $area_sel = $_POST[$are] ?? '';
+
+            if ($area_sel==''){
+                $l = 0;
             }
-
-            $j = 1;
-            $k = 0;
-            $herramientas=array();
-            while ($j <> 0) {        
-                $herr = 'cantidad';
-                $herramienta_cant = $herr.$k;
-                $c1 = $_POST[$herramienta_cant] ?? '';
-                $herr_bus = 'busqueda_herr';
-                $herr_busqueda = $herr_bus.$k;
-                $h1 = $_POST[$herr_busqueda] ?? '';
-
-                if ($c1=='') {
-                    $j = 0;
-                }
-                else {
-                    $herramientas[$k] = $c1;
-                    $query = "INSERT INTO arg_entradas_herramientas (trn_id_rel, herr_id, cantidad) VALUES ($trn_id, $h1, $c1 )";
-                    $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));
-                    $k = $k+1;
-                }
+            else{
+                $query = "INSERT INTO arg_entradas_areas (trn_id_rel, area_id, estado_id, fecha)
+                            VALUES ($trn_id, $area_sel, 1, '$hoy')";
+                $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));
+                $m = $m+1;
             }
+        }
 
-            //Datos para el correo
-            $datos_vis = $mysqli->query("SELECT 
-                                                folio,  
-                                                un.nombre AS mina, 
-                                                us.nombre as proveedor, 
-                                                us.email AS proveedor_correo, 
-                                                ati.nombre as atiende,
-                                                ati.email AS atiende_correo, 
-                                                o.nombre as empresa, 
-                                                ae.fecha_inicio
-                                        FROM arg_entradas ae
-                                        LEFT JOIN arg_empr_unidades un ON un.unidad_id = ae.unidad_id
-                                        LEFT JOIN arg_usuarios us ON us.u_id = ae.usuario_id
-                                        LEFT JOIN arg_usuarios ati ON ae.usuario_id_atie = ati.u_id                    
-                                        LEFT JOIN arg_organizaciones o ON o.org_id = us.org_id
-                                        WHERE ae.trn_id = ".$trn_id) or die(mysqli_error($mysqli));
-            $datos = $datos_vis ->fetch_array(MYSQLI_ASSOC);
-            $folio = $datos['folio'];
-            $proveedor = $datos['proveedor'];
-            $empresa = $datos['empresa'];
-            $fecha = $datos['fecha_inicio'];
-            $atiende_correo = $datos['atiende_correo'];
-            $proveedor_correo = $datos['proveedor_correo'];
+        $i = 1;
+        $p = 1;
+        $proveedores=array();
+        while ($i <> 0){        
+            $pro = 'busqueda_proveedor';
+            $prov = $pro.$p;
 
-            if ($folio <> 0) {
-                enviar($atiende_correo, $folio, $proveedor, $empresa, $fecha, $trn_id);
+            $p1 = $_POST[$prov] ?? '';
+
+            if ($p1==''){
+
+                $i = 0;
             }
+            else {
+                $query = "INSERT INTO arg_entradas_detalle (trn_id_rel, usuario_id) VALUES ($trn_id, $p1)";
+                $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));      
+                $p = $p+1;
+            }
+        }
+
+        $j = 1;
+        $k = 0;
+        $herramientas=array();
+        while ($j <> 0) {        
+            $herr = 'cantidad';
+            $herramienta_cant = $herr.$k;
+
+            $c1 = $_POST[$herramienta_cant];
+
+            $herr_bus = 'busqueda_herr';
+            $herr_busqueda = $herr_bus.$k;
+
+            $h1 = $_POST[$herr_busqueda];
+
+            if ($c1==''){
+
+                $j = 0;
+            }
+            else {
+                $herramientas[$k] = $c1;
+                $query = "INSERT INTO arg_entradas_herramientas (trn_id_rel, herr_id, cantidad) VALUES ($trn_id, $h1, $c1 )";
+                $mysqli->query($query) or die('Error, query failed : ' . mysqli_error($mysqli));
+                $k = $k+1;
+            }
+        }
+
+        //Datos para el correo
+        $datos_vis = $mysqli->query("SELECT 
+                                            folio,  
+                                            un.nombre AS mina, 
+                                            us.nombre as proveedor, 
+                                            us.email AS proveedor_correo, 
+                                            ati.nombre as atiende,
+                                            ati.email AS atiende_correo, 
+                                            o.nombre as empresa, 
+                                            ae.fecha_inicio
+                                    FROM arg_entradas ae
+                                    LEFT JOIN arg_empr_unidades un ON un.unidad_id = ae.unidad_id
+                                    LEFT JOIN arg_usuarios us ON us.u_id = ae.usuario_id
+                                    LEFT JOIN arg_usuarios ati ON ae.usuario_id_atie = ati.u_id                    
+                                    LEFT JOIN arg_organizaciones o ON o.org_id = us.org_id
+                                    WHERE ae.trn_id = ".$trn_id) or die(mysqli_error($mysqli));
+        $datos = $datos_vis ->fetch_array(MYSQLI_ASSOC);
+        $folio = $datos['folio'];
+        $proveedor = $datos['proveedor'];
+        $empresa = $datos['empresa'];
+        $fecha = $datos['fecha_inicio'];
+        $atiende_correo = $datos['atiende_correo'];
+        $proveedor_correo = $datos['proveedor_correo'];
+
+        if ($folio <> 0) {
+            enviar($atiende_correo, $folio, $proveedor, $empresa, $fecha, $trn_id);
+        }
             
-            $mysqli -> set_charset("utf8");
-            $datos_v = $mysqli->query("SELECT arg_actividad.nombre 
-                                    FROM arg_entradas_actividad 
-                                    LEFT JOIN arg_actividad ON arg_actividad.act_id = arg_entradas_actividad.act_id
-                                    WHERE trn_id_rel = ".$trn_id) or die(mysqli_error($mysqli));
+        $mysqli -> set_charset("utf8");
+        $datos_v = $mysqli->query("SELECT arg_actividad.nombre 
+                                FROM arg_entradas_actividad 
+                                LEFT JOIN arg_actividad ON arg_actividad.act_id = arg_entradas_actividad.act_id
+                                WHERE trn_id_rel = ".$trn_id) or die(mysqli_error($mysqli));
 
-            $datos_e = $mysqli->query("SELECT 
-                                            folio, 
-                                            fecha_inicio, 
-                                            fecha_final, 
-                                            arg_empr_unidades.nombre AS unidad, 
-                                            arg_entradas.unidad_id AS unidad_id, 
-                                            arg_usuarios.nombre AS usuario,
-                                            arg_entradas.comentario
+        $datos_e = $mysqli->query("SELECT 
+                                        folio, 
+                                        fecha_inicio, 
+                                        fecha_final, 
+                                        arg_empr_unidades.nombre AS unidad, 
+                                        arg_entradas.unidad_id AS unidad_id, 
+                                        arg_usuarios.nombre AS usuario,
+                                        arg_entradas.comentario
+                                    FROM `arg_entradas` 
+                                    LEFT JOIN arg_entradas_detalle ON arg_entradas_detalle.trn_id_rel = arg_entradas.trn_id
+                                    LEFT  JOIN arg_empr_unidades ON arg_empr_unidades.unidad_id = arg_entradas.unidad_id
+                                    LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id
+                                    WHERE trn_id = ".$trn_id) or die(mysqli_error($mysqli));
+        $entrada = $datos_e->fetch_assoc();
+        $folioVisita = $entrada['folio'];
+
+        $datos_areas = $mysqli->query("SELECT
+                                            ear.area_id, 
+                                            ua.area, 
+                                            uar.email AS encargado_area
+                                        FROM `arg_entradas_areas` ear
+                                        LEFT JOIN arg_entradas e ON e.trn_id = ear.trn_id_rel
+                                        LEFT JOIN arg_unidades_areas ua ON ear.area_id = ua.area_id AND ua.unidad_id = e.unidad_id
+                                        LEFT JOIN arg_usuarios AS uar ON uar.u_id = ua.u_id
+                                        WHERE ear.trn_id_rel = ".$trn_id) or die(mysqli_error($mysqli));
+
+        $datos_at = $mysqli->query("SELECT arg_usuarios.nombre AS atiende
+                                    FROM `arg_entradas`                                         
+                                    LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id_atie
+                                    WHERE trn_id = ".$trn_id) or die(mysqli_error($mysqli));
+        $usuario_atiende = $datos_at->fetch_assoc();
+        
+
+        $datos_res = $mysqli->query("SELECT arg_usuarios.nombre AS responsable
+                                    FROM `arg_entradas`                                         
+                                    LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id_resp
+                                    WHERE trn_id = ".$trn_id) or die(mysqli_error($mysqli));
+        $usuario_resp = $datos_res->fetch_assoc(); 
+        
+        $visitantes = $mysqli->query("SELECT 
+                                            arg_usuarios.nombre AS visitante, 
+                                            usuarios_doc.imss AS ine
+                                        FROM `arg_entradas_detalle`                                         
+                                        LEFT JOIN arg_usuarios ON arg_entradas_detalle.usuario_id = arg_usuarios.u_id
+                                        LEFT JOIN usuarios_doc ON usuarios_doc.u_id = arg_entradas_detalle.usuario_id AND tipo_id = 2
+                                        WHERE trn_id_rel =  ".$trn_id) or die(mysqli_error($mysqli));
+                                        
+        $vehiculos = $mysqli->query("SELECT 
+                                            arg_usuarios_documentos.nombre, 
+                                            arg_usuarios_documentos.fecha_expira, 
+                                            arg_vehiculos.marca, 
+                                            arg_vehiculos.modelo, 
+                                            arg_vehiculos.placas
                                         FROM `arg_entradas` 
-                                        LEFT JOIN arg_entradas_detalle ON arg_entradas_detalle.trn_id_rel = arg_entradas.trn_id
-                                        LEFT  JOIN arg_empr_unidades ON arg_empr_unidades.unidad_id = arg_entradas.unidad_id
-                                        LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id
+                                        LEFT JOIN arg_vehiculos ON arg_vehiculos.veh_id = arg_entradas.veh_id
+                                        LEFT JOIN arg_usuarios_documentos ON arg_entradas.usuario_id = arg_usuarios_documentos.u_id AND tipo_id = 3 AND arg_usuarios_documentos.activo = 1
                                         WHERE trn_id = ".$trn_id) or die(mysqli_error($mysqli));
-            $entrada = $datos_e->fetch_assoc();
+                                        
+        $herramientas = $mysqli->query("SELECT 
+                                            arg_entradas_herramientas.cantidad, 
+                                            arg_herramientas.nombre, 
+                                            arg_herramientas.marca
+                                        FROM `arg_entradas_herramientas` 
+                                        LEFT JOIN arg_herramientas ON arg_herramientas.herr_id = arg_entradas_herramientas.herr_id
+                                        WHERE trn_id_rel = ".$trn_id) or die(mysqli_error($mysqli)); 
+        $html_visita_grupal = "";                             
+        if (!empty($visitGroup) && $visitPurpose === ActividadEnum::VisitaGrupal->value) {
+            $visitaGrupalIds = array_map(
+                fn($item) => (int)$item['visita_grupal_id'],
+                $visitGroup
+            );
 
-            $datos_areas = $mysqli->query("SELECT
-                                                ear.area_id, 
-                                                ua.area, 
-                                                uar.email AS encargado_area
-                                            FROM `arg_entradas_areas` ear
-                                            LEFT JOIN arg_entradas e ON e.trn_id = ear.trn_id_rel
-                                            LEFT JOIN arg_unidades_areas ua ON ear.area_id = ua.area_id AND ua.unidad_id = e.unidad_id
-                                            LEFT JOIN arg_usuarios AS uar ON uar.u_id = ua.u_id
-                                            WHERE ear.trn_id_rel = ".$trn_id) or die(mysqli_error($mysqli));
+            $visitService = new VisitService(
+                new VisitRepository($mysqli)
+            );
 
-            $datos_at = $mysqli->query("SELECT arg_usuarios.nombre AS atiende
-                                        FROM `arg_entradas`                                         
-                                        LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id_atie
-                                        WHERE trn_id = ".$trn_id) or die(mysqli_error($mysqli));
-            $usuario_atiende = $datos_at->fetch_assoc();
-            
+            $visitService->UpdateMultiFolioVisita(
+                $visitaGrupalIds,
+                (int)$folioVisita
+            );
 
-            $datos_res = $mysqli->query("SELECT arg_usuarios.nombre AS responsable
-                                        FROM `arg_entradas`                                         
-                                        LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id_resp
-                                        WHERE trn_id = ".$trn_id) or die(mysqli_error($mysqli));
-            $usuario_resp = $datos_res->fetch_assoc(); 
-            
-            $visitantes = $mysqli->query("SELECT 
-                                                arg_usuarios.nombre AS visitante, 
-                                                usuarios_doc.imss AS ine
-                                            FROM `arg_entradas_detalle`                                         
-                                            LEFT JOIN arg_usuarios ON arg_entradas_detalle.usuario_id = arg_usuarios.u_id
-                                            LEFT JOIN usuarios_doc ON usuarios_doc.u_id = arg_entradas_detalle.usuario_id AND tipo_id = 2
-                                            WHERE trn_id_rel =  ".$trn_id) or die(mysqli_error($mysqli));
-                                            
-            $vehiculos = $mysqli->query("SELECT 
-                                                arg_usuarios_documentos.nombre, 
-                                                arg_usuarios_documentos.fecha_expira, 
-                                                arg_vehiculos.marca, 
-                                                arg_vehiculos.modelo, 
-                                                arg_vehiculos.placas
-                                            FROM `arg_entradas` 
-                                            LEFT JOIN arg_vehiculos ON arg_vehiculos.veh_id = arg_entradas.veh_id
-                                            LEFT JOIN arg_usuarios_documentos ON arg_entradas.usuario_id = arg_usuarios_documentos.u_id AND tipo_id = 3 AND arg_usuarios_documentos.activo = 1
-                                            WHERE trn_id = ".$trn_id) or die(mysqli_error($mysqli));
-                                            
-            $herramientas = $mysqli->query("SELECT 
-                                                arg_entradas_herramientas.cantidad, 
-                                                arg_herramientas.nombre, 
-                                                arg_herramientas.marca
-                                            FROM `arg_entradas_herramientas` 
-                                            LEFT JOIN arg_herramientas ON arg_herramientas.herr_id = arg_entradas_herramientas.herr_id
-                                            WHERE trn_id_rel = ".$trn_id) or die(mysqli_error($mysqli));         
-            ?>
-            <div class="container">
-                <h3><?php echo ("Folio Visita: ".$entrada['folio']);?></h3>
-                <?php
-                    $html_en = "<table class='table table-bordered' id='encabezado'>
-                            <thead>
-                                <tr class='table-secondary'>   
-                                    <th scope='col'>Unidad de Mina: ".$entrada['unidad']."</th>
-                                    <th scope='col'>Areas: ";
-                                    while ($fila = $datos_areas->fetch_assoc()) {
-                                        $html_en.="<a>".$fila['area'].", "."</a>";
-                                    }
-                    $html_en.="</th>
-                                    <th scope='col'>Desde: ".$entrada['fecha_inicio']."</th>
-                                <th scope='col'>Hasta: ".$entrada['fecha_final']."</th>
+            $visits = $visitService->GetByFolioVisita(
+                (int)$folioVisita
+            );
+
+            $html_visita_grupal = "
+                <table class='table table-bordered' id='group-visit'>
+                    <thead>
+                        <tr class='bg-info'>
+                            <th scope='col'>Nombre</th>
+                            <th scope='col'>INE</th>
+                            <th scope='col'>NSS</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            ";
+
+            foreach ($visits as $visit) {
+
+                $html_visita_grupal .= "
+                    <tr>
+                        <td>{$visit->nombre_completo}</td>
+                        <td>{$visit->ine}</td>
+                        <td>{$visit->nss}</td>
+                    </tr>
+                ";
+            }
+
+            $html_visita_grupal .= "
+                    </tbody>
+                </table>
+            ";
+        }
+?>
+        <div class="container">
+            <h3><?php echo ("Folio Visita: ".$entrada['folio']);?></h3>
+            <?php
+                $html_en = "<table class='table table-bordered' id='encabezado'>
+                        <thead>
+                            <tr class='table-secondary'>   
+                                <th scope='col'>Unidad de Mina: ".$entrada['unidad']."</th>
+                                <th scope='col'>Areas: ";
+                                while ($fila = $datos_areas->fetch_assoc()) {
+                                    $html_en.="<a>".$fila['area'].", "."</a>";
+                                }
+                $html_en.="</th>
+                                <th scope='col'>Desde: ".$entrada['fecha_inicio']."</th>
+                            <th scope='col'>Hasta: ".$entrada['fecha_final']."</th>
+                            </tr>
+                            <tr>            
+                            <th scope='col'>Registr&oacute: ".$entrada['usuario']."</th>
+                            <th scope='col'>Atiende: ".$usuario_atiende['atiende']."</th>
+                            <th scope='col'>Responsable: ".$usuario_resp['responsable']."</th>
+                            </tr>";
+                $html_m = "<table class='table table-bordered' id='motivos'>
+                                <thead>
+                                <tr class='bg-info'>            
+                                    <th scope='col'>Motivos de la Visita1</th>
                                 </tr>
-                                <tr>            
-                                <th scope='col'>Registr&oacute: ".$entrada['usuario']."</th>
-                                <th scope='col'>Atiende: ".$usuario_atiende['atiende']."</th>
-                                <th scope='col'>Responsable: ".$usuario_resp['responsable']."</th>
-                                </tr>";
-                    $html_m = "<table class='table table-bordered' id='motivos'>
-                                    <thead>
-                                    <tr class='bg-info'>            
-                                        <th scope='col'>Motivos de la Visita</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                <td>";
+                            </thead>
+                            <tbody>
+                            <td>";
 
                     while ($fila = $datos_v->fetch_assoc()) { 
                         $html_m.="<a>".$fila['nombre'].", "."</a>";
                     }
 
                     $html_m.="</td></tbody></table>";
+
                     $html_c = "<table class='table table-bordered' id='comentarios'>
                                 <thead>
                                 <tr>            
@@ -1344,13 +1519,14 @@
                     }
 
                     $html_veh.="</tbody></table>";
-                    echo $html_en;
-                    echo $html_m;
-                    echo $html_c;
-                    echo $html_v;
-                    echo $html_veh;
-                ?>
 
+                    echo ("$html_en");
+                    echo ("$html_m");
+                    echo ("$html_visita_grupal");
+                    echo ("$html_c");
+                    echo ("$html_v");
+                    echo ("$html_veh");
+                ?>
                 <div class="container">
                     <div class="col-4 col-md-11 col-lg-11">
                         <div class="col-4 col-md-4 col-lg-4">
@@ -1410,322 +1586,329 @@
 
             <div class="container">
                 <div class="col-4 col-md-12 col-lg-12">
-                    <form method="post" action="app.php" name="Visitaform" id="Visitaform">
-                        <fieldset>  
-                            <div class="container" class="col-md-12 col-lg-12">
-                                <div class="container" class="col-md-12 col-lg-12">            
-                                    <div class="col-md-7 col-lg-7 bg-info text-white text-center">
-                                        <label>MOTIVOS DE LA VISITA</label>
-                                        <!-- <input type="button" class="btn btn-warning" name="agregar_motivo" id="agregar_motivo" onclick="agregarMot();" value="+ Agregar Motivo" />  -->
-                                        <a id="AddvisitorsId"
-                                            href=""
-                                            name="herr"
-                                            class="btn btn-warning"
-                                            data-toggle="modal"
-                                            data-target="#AddVisitors"
-                                            title="Agregar visitantes"
-                                            style="display:none;">
-                                            Agregar visitantes
-                                        </a>
-                                    </div>
-                                    <br/>
-                                    <br/>
-                                </div>
-                                <div class="col-md-3 col-lg-3">                    
+
+                
+
+                <form method="post" action="app.php" name="Visitaform" id="Visitaform">  
+                    <input type="hidden" id="visitantes_json" name="visitantes_json">
+
+                <fieldset>  
+                    <div class="container" class="col-md-12 col-lg-12">
+                        <div class="container" class="col-md-12 col-lg-12">            
+                            <div class="col-md-7 col-lg-7 bg-info text-white text-center">
+                                <label>MOTIVOS DE LA VISITA</label>
+                                    <a id="AddvisitorsId"
+                                        href=""
+                                        name="herr"
+                                        class="btn btn-warning"
+                                        data-toggle="modal"
+                                        data-target="#AddVisitors"
+                                        title="Agregar visitantes"
+                                        style="display:none;">
+                                        Agregar visitantes <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" id="numero-visitantes">0</span>
+                                    </a>
+                            </div>
+                            <br/>
+                            <br/>
+                        </div>
+                        <div class="col-md-3 col-lg-3">                    
+                            <?php 
+                                $u_id = $_SESSION['u_id'];
+                                $motivotop = $_GET['actividad'] ?? '';
+
+                                if ($motivotop == "")
+                                $motivot = "Motivo de la visita";
+
+                                echo ("<select name=\"actividad0\" id=\"actividad0\" class=\"form-control\" onchange=\"cambioActividad(this)\"> ");        
+                                echo ("<option value='0'>$motivot</option>");
+
+                                $result = $mysqli->query("SELECT act_id, nombre FROM arg_actividad") or die(mysqli_error($mysqli));
+                                while( $row = $result ->fetch_array(MYSQLI_ASSOC))
+                                {
+                                    $actividad =($row["nombre"]);
+                                    $act_id = $row["act_id"];
+                                    echo ("<option value=$act_id>$actividad</option>");
+                                }
+                                
+                                echo ("</select><br />");
+                            ?>  
+                        </div>
+                        <br/>
+                        <br/>
+                        <br/>
+                        <div class="container">                                
+                            <?php 
+                                echo ("<div class=\"maintable\">
+                                    <table class=\"sortable\"id=\"tbmotivo\"cellspacing=\0;>
+                                    <thead>
+                                    </thead>
+                                    <body>"); 
+
+                                echo ("<tr>"); 
+                                echo ("</tr>"); 
+                                echo("</body></table></div> ");
+                                echo ("</br>");
+                            ?>
+                        </div>
+                        <div class="col-md-5 col-lg-5">
+                            <input type="text" name="comentario_visita" class="form-control" id="comentario_visita" placeholder="Comentario General" />
+                        </div>
+                        <br/>                                         
+                        <br/>
+                        <br/>
+                        <div class="container" class="col-md-12 col-lg-12">
+                            <div class="col-md-7 col-lg-7 bg-info text-white text-center">
+                                <label>DATOS GENERALES</label>
+                                <input type="button" class="btn btn-warning" name="agregar_area" id="agregar_area" onclick="agregarArea();" value="+ Agregar Area" /> 
+                            </div>
+                            <br/>
+                        </div>                                                                        
+                        <br />                                                
+                        <div class="col-md-11 col-lg-11">
+                            <div class="col-md-2 col-lg-2">
+                                <?php                            
+                                    $organizaciontop = $_GET['organizacion'] ?? '';
+
+                                    if ($organizaciontop == "") {
+                                        $nombretop = "Unidad Mina";
+                                    }
+
+                                    echo ("<form name=\"Busqueda\" id=\"Busqueda\">");
+                                    echo ("<select name=\"organizacion\" id=\"organizacion\" onchange=\"actualizar_areas(".$u_id.")\" class=\"form-control\" > ");        
+                                    echo ("<option value='0'>$nombretop</option>");
+                                            
+                                    $result = $mysqli->query("SELECT unidad_id, Nombre FROM arg_empr_unidades") or die(mysqli_error($mysqli));
+
+                                    while( $row = $result ->fetch_array(MYSQLI_ASSOC)) {
+                                        $nombre =($row["Nombre"]);
+                                        $nomenclatura = $row["unidad_id"];
+                                        echo ("<option value=$nomenclatura>$nombre</option>");
+                                    }          
+                                    echo ("</select>");
+                                ?>
+                            </div>
+                            <div class="col-md-2 col-lg-2">
+                                <?php                 
+                                    $empleadotop = $_GET['empleado'] ?? '';
+                                    $emptop = "";
+
+                                    if ($empleadotop == ""){
+                                        $emptop = "Areas";
+                                    }
+                                    
+                                    echo ("<select name=\"area0\" id=\"area0\" class=\"form-control\" > ");
+                                    echo ("<option value=''>$emptop</option>");
+                                    echo ("</select>");
+                                ?>  
+                            </div>
+                            <div class="col-md-2 col-lg-2">
+                                <?php                 
+                                    $empleadotop = $_GET['empleado'] ?? '';
+                                    if ($empleadotop == "") {
+                                        $emptop = "A quien visita";
+                                    }
+                                    
+                                    echo ("<select name=\"empleado\" id=\"empleado\" class=\"form-control\" > ");        
+                                    echo ("<option value='0'>$emptop</option>");
+                                    $result = $mysqli->query("SELECT u_id, Nombre FROM arg_usuarios WHERE division = 'empleado' AND activo = 1 ORDER BY Nombre") or die(mysqli_error($mysqli));
+                                    while( $row = $result ->fetch_array(MYSQLI_ASSOC)) {
+                                        $nombre =($row["Nombre"]);
+                                        $nomenclatura = $row["u_id"];
+                                        echo ("<option value=$nomenclatura>$nombre</option>");
+                                    }
+                                    echo ("</select>");
+                                ?>
+                            </div>
+                            <div class="col-md-2 col-lg-2">
+                                <?php 
+                                    $empleadotop = $_GET['empleado'] ?? '';
+                                    if ($empleadotop == "")
+                                        $emptop = "Responsable visita";
+
+                                    echo ("<select name=\"empleado_visita\" id=\"empleado_visita\" class=\"form-control\" > ");        
+                                    echo ("<option value='0'>$emptop</option>");
+
+                                    $result = $mysqli->query("SELECT u_id, Nombre FROM arg_usuarios WHERE division = 'empleado' AND activo = 1 ORDER BY nombre") or die(mysqli_error($mysqli));
+                                    while( $row = $result ->fetch_array(MYSQLI_ASSOC)) {
+                                        $nombre =($row["Nombre"]);
+                                        $nomenclatura = $row["u_id"];
+                                        echo ("<option value=$nomenclatura>$nombre</option>");
+                                    }
+
+                                    echo ("</select>");
+                                ?>
+                            </div>
+                        </div>
+                        <br /> 
+                        <br />
+                        <div class="container">                              
+                            <?php 
+                                echo ("<div> 
+                                            <div class=\"maintable\">
+                                                <table class=\"sortable\"id=\"tbarea\"cellspacing=\0;>
+                                                    <div><body></div>"); 
+                                echo ("<div><tr>");
+                                echo ("</tr></div>"); 
+                                echo("</body></table></div></div> ");
+                            ?>
+                        </div>
+                        <div class="col-md-2 col-lg-2">                            
+                            <label for="fecha_inicial"><b>Visita Desde:</b></label><br/>
+                            <?php   
+                                $fecha_minima_val = date('Y-m-j');
+                                $nuevafecha = strtotime ( '+0 day' , strtotime ( $fecha_minima_val ) ) ;
+                                $nuevafecha = date ( 'Y-m-d' , $nuevafecha );
+                            ?>
+                            <input type="date" name="fecha_inicial" class="form-control" id="fecha_inicial" onchange="ValidaVigencias(<?php echo $u_id;?>);" min="<?php echo $nuevafecha;?>"/>
+                        </div>
+                        <div class="col-md-2 col-lg-2">
+                            <label for="fecha_final"><b>Hasta:</b></label><br/>
+                            <input type="date" name="fecha_final" class="form-control" id="fecha_final" onchange="ValidaVigenciasFin(<?php echo $u_id;?>);" min="<?php echo $nuevafecha;?>"/>                                
+                        </div>
+                        <br/>
+                        <br/>                                                        
+                        <br />   
+                        <br /> 
+                        <br />
+                        <br />                               
+                        <div class="container" class="col-md-12 col-lg-12">
+                            <div class="col-md-7 col-lg-7 bg-info text-white text-center">
+                                <label>DATOS DE LOS VISITANTES</label>
+                                <input type="button" class="btn btn-warning" name="agregar" id="agregar" onclick="agregarFila(<?php $cont_click = 0; echo $cont_click++; ?>);" value="+ Agregar Visitante" /> 
+                            </div>
+                        </div>
+                        <?php 
+                            echo ("<div class=\"maintable\">
+                                <table class=\"sortable\"id=\"tbdoctor\"cellspacing=\0;>
+                                <body>");
+                            echo ("<tr>");       
+                            echo ("<div class=\"col-md-2 col-lg-2\">");
+                            echo ("<label for=\"usuario_id\">Nombre<label>");
+                            echo ("<input type=\"usuario_id\" name=\"usuario_id\" placeholder=\"Nombre\" class=\"form-control\" value=\"".$_SESSION['nombre']."\" id=\"usuario_id\" readonly /></div>");
+                            echo ("<div class=\"col-md-2 col-lg-2\">");
+                            echo ("<label for=\"usuario_id\">IMSS/Gastos MM<label>");
+                            echo ("<input type=\"seguro\" name=\"seguro\" placeholder=\"IMSS-Gastos MM\" class=\"form-control\" value=\"".$_SESSION['seguro']."\" id=\"seguro\" readonly/></div>");
+                            echo ("<div class=\"col-md-2 col-lg-2\">");
+                            echo ("<label for=\"usuario_id\">INE<label>");
+                            echo ("<input type=\"ine\" name=\"ine\" placeholder=\"INE\" class=\"form-control\" value=\"".$ine."\" id=\"ine\" readonly /></div><br/>");
+                            echo ("</tr>");    
+                            echo ("</br>");    
+                            echo ("</br>"); 
+                            echo ("</br>");         
+                            echo("</body></table></div> <br/>");
+                        ?>
+                        <div class="container" class="col-md-10 col-lg-10">
+                            <div class="col-md-7 col-lg-7 bg-info text-white text-center">
+                                <label>DATOS DEL VEHÍCULO</label>
+                            </div>                                        
+                            <br/>
+                        </div> 
+                        <div class="col-md-2 col-lg-2">     
+                            <label for="licencia_id">Licencia: </label>                           
+                            <input type="licencia_id" name="licencia_id" placeholder="Licencia" value="<?php echo $licencia;?>" class="form-control" id="licencia_id" readonly />
+                        </div>
+                        <div class="col-md-1 col-lg-1"> 
+                        </div>
+                        <div id="content" class="col-lg-3">
+                            <label for="placas">Placas: </label>
+                            <span class="input-group-btn" >
+                                <div class="input-group">                            
                                     <?php 
-                                        $u_id = $_SESSION['u_id'];
-                                        $motivotop = $_GET['actividad'] ?? '';
-                                        $nomtop = '';
+                                        $placastop = $_GET['placas'];
+                                        if ($placastop == "") {
+                                            $placastop = "Seleccione un vehículo...";
+                                        }
 
-                                        if ($motivotop == "")
-                                            $motivot = "Motivo de la visita";
+                                        echo ("<select name=\"placas\" id=\"placas\" class=\"form-control\" onchange=\"ShowSelected();\" > ");
+                                        echo ("<option value='0'>$placastop</option>");
 
-                                        echo ("<select name=\"actividad0\" id=\"actividad0\" class=\"form-control\" onchange=\"cambioActividad(this)\"> ");        
-                                        echo ("<option value=$nomtop>$motivot</option>");
-
-                                        $result = $mysqli->query("SELECT act_id, nombre FROM arg_actividad") or die(mysqli_error($mysqli));
-                                        while( $row = $result ->fetch_array(MYSQLI_ASSOC))
-                                        {
-                                            $actividad =($row["nombre"]);
-                                            $act_id = $row["act_id"];
-                                            echo ("<option value=$act_id>$actividad</option>");
+                                        $result_pl = $mysqli->query("SELECT veh_id, placas FROM arg_vehiculos WHERE org_id = ".$_SESSION['org_id']);
+                                        while( $row = $result_pl ->fetch_array(MYSQLI_ASSOC)) {
+                                            $nombre =($row["placas"]);
+                                            $nomenclatura = $row["veh_id"];
+                                            echo ("<option value=$nomenclatura>$nombre</option>");
                                         }          
-                                        echo ("</select><br />");
-                                    ?>  
+                                        echo ("</select><br /><br />");
+                                    ?>                 
+                                    <a href='' name="idsele" class="btn btn-primary" data-toggle="modal" data-target="#ModalVeh"  class="sepV_a" title="Nuevo vehículo">+ </a>
                                 </div>
-                                <br/>
-                                <br/>
-                                <br/>
-                                <div class="container">                                
-                                    <?php 
-                                        echo ("<div class=\"maintable\">
-                                            <table class=\"sortable\"id=\"tbmotivo\"cellspacing=\0;>
-                                            <thead>
-                                            </thead>
-                                            <body>"); 
-
-                                        echo ("<tr>"); 
-                                        echo ("</tr>"); 
-                                        echo("</body></table></div> ");
-                                        echo ("</br>");
-                                    ?>
-                                </div>
-                                <div class="col-md-5 col-lg-5">
-                                    <input type="text" name="comentario_visita" class="form-control" id="comentario_visita" placeholder="Comentario General" />
-                                </div>
-                                <br/>                                         
-                                <br/>
-                                <br/>
-                                <div class="container" class="col-md-12 col-lg-12">
-                                    <div class="col-md-7 col-lg-7 bg-info text-white text-center">
-                                        <label>DATOS GENERALES</label>
-                                        <input type="button" class="btn btn-warning" name="agregar_area" id="agregar_area" onclick="agregarArea();" value="+ Agregar Area" /> 
-                                    </div>
-                                    <br/>
-                                </div>                                                                        
-                                <br />
-                                <div class="col-md-11 col-lg-11">
-                                    <div class="col-md-2 col-lg-2">
-                                        <?php                            
-                                            $organizaciontop = $_GET['organizacion'] ?? '';
-                                            $nombretop = '';
-
-                                            if ($organizaciontop == "")
-                                                $nombretop = "Unidad Mina";
-
-                                            echo ("<form name=\"Busqueda\" id=\"Busqueda\">");
-                                            echo ("<select name=\"organizacion\" id=\"organizacion\" onchange=\"actualizar_areas(".$u_id.")\" class=\"form-control\" > ");        
-                                            echo ("<option value=$nomtop>$nombretop</option>");
-
-                                            $result = $mysqli->query("SELECT unidad_id, Nombre FROM arg_empr_unidades") or die(mysqli_error($mysqli));
-                                            while( $row = $result ->fetch_array(MYSQLI_ASSOC)) {
-                                                $nombre =($row["Nombre"]);
-                                                $nomenclatura = $row["unidad_id"];
-                                                echo ("<option value=$nomenclatura>$nombre</option>");
-                                            }
-                                            
-                                            echo ("</select>");
-                                        ?>
-                                    </div>
-                                    <div class="col-md-2 col-lg-2">
-                                        <?php                 
-                                            $empleadotop = $_GET['empleado'] ?? '';
-                                            $emptop = '';
-
-                                            if ($empleadotop == "")
-                                                $emptop = "Areas";
-                                            
-                                            echo ("<select name=\"area0\" id=\"area0\" class=\"form-control\" > ");        
-                                            echo ("<option value=$nomtop>$emptop</option>");
-                                            echo ("</select>");
-                                        ?>
-                                    </div>
-                                    <div class="col-md-2 col-lg-2">
-                                        <?php                 
-                                            $empleadotop = $_GET['empleado'] ?? '';
-                                            if ($empleadotop == "")
-                                                $emptop = "A quien visita";
-
-                                            echo ("<select name=\"empleado\" id=\"empleado\" class=\"form-control\" > ");        
-                                            echo ("<option value=$nomtop>$emptop</option>");
-
-                                            $result = $mysqli->query("SELECT u_id, Nombre FROM arg_usuarios WHERE division = 'empleado' AND activo = 1 ORDER BY Nombre") or die(mysqli_error($mysqli));
-                                            while( $row = $result ->fetch_array(MYSQLI_ASSOC))
-                                            {
-                                                $nombre =($row["Nombre"]);
-                                                $nomenclatura = $row["u_id"];
-                                                echo ("<option value=$nomenclatura>$nombre</option>");
-                                            }
-
-                                            echo ("</select>");
-                                        ?>
-                                    </div>
-                                    <div class="col-md-2 col-lg-2">
+                            </span>
+                        </div>
+                        <div class="col-md-11 col-lg-11 derecha" id="placas_dat"></div>
+                        <br /> <br /> <br /><br />
+                        <div class="container" class="col-md-10 col-lg-10">
+                            <div class="col-md-7 col-lg-7 bg-info text-white text-center">
+                                <label>LISTA HERRAMIENTAS</label>
+                                <input type="botton" class="btn btn-warning" name="agregar_herr" id="agregar_herr" onclick="agregarFilaHerr();" value="+ Agregar Herramienta" readonly />
+                            </div>       
+                            <br />
+                            <br /> 
+                        </div>
+                        <br/> 
+                        <div class="container" class="col-md-5 col-lg-5">                                   
+                            <div class="col-md-2 col-lg-2"> 
+                                <input name="cantidad0" id="cantidad0" placeholder="Cantidad" class = "form-control" value="" enabled />                                             
+                            </div>
+                            <div class="col-md-1 col-lg-1"> 
+                            </div>
+                            <div class="col-md-3 col-lg-3">
+                                <span class="input-group-btn" >
+                                    <div class="input-group">                            	
                                         <?php 
-                                            $empleadotop = $_GET['empleado'] ?? '';
-                                            if ($empleadotop == "")
-                                                $emptop = "Responsable visita";
+                                            $herrtop = $_GET['herramientas'];
+                                            if ($herrtop == "")
+                                                $herrtop = "Herramientas...";
 
-                                            echo ("<select name=\"empleado_visita\" id=\"empleado_visita\" class=\"form-control\" > ");        
-                                            echo ("<option value=$nomtop>$emptop</option>");
+                                            echo ("<select name=\"busqueda_herr0\" id=\"busqueda_herr0\" class=\"form-control\" onchange=\"Showherr();\" > ");
+                                            echo ("<option value='0'>$herrtop</option>");   
 
-                                            $result = $mysqli->query("SELECT u_id, Nombre FROM arg_usuarios WHERE division = 'empleado' AND activo = 1 ORDER BY nombre") or die(mysqli_error($mysqli));
-                                            while( $row = $result ->fetch_array(MYSQLI_ASSOC))
-                                            {
-                                                $nombre =($row["Nombre"]);
-                                                $nomenclatura = $row["u_id"];
+                                            $result_herr = $mysqli->query("SELECT herr_id, nombre FROM arg_herramientas WHERE org_id =".$_SESSION['org_id']." AND activo = 1");
+                                            while( $row = $result_herr ->fetch_array(MYSQLI_ASSOC)) {
+                                                $nombre =($row["nombre"]);
+                                                $nomenclatura = $row["herr_id"];                                              
                                                 echo ("<option value=$nomenclatura>$nombre</option>");
                                             }          
 
-                                            echo ("</select>");
+                                            echo ("</select><br/>");
                                         ?>
+                                        <a href='' name="herr" class="btn btn-primary" data-toggle="modal" data-target="#Modalherr"  class="sepV_a" title="Nueva Herramienta">+ </a>
                                     </div>
-                                </div>
-                                <br /> 
-                                <br />
-                                <div class="container">                              
-                                    <?php 
-                                        echo ("<div> 
-                                                    <div class=\"maintable\">
-                                                        <table class=\"sortable\"id=\"tbarea\"cellspacing=\0;>
-                                                            <div><body></div>"); 
-                                        echo ("<div><tr>");
-                                        echo ("</tr></div>"); 
-                                        echo("</body></table></div></div> ");
-                                    ?>
-                                </div>
-                                <div class="col-md-2 col-lg-2">                            
-                                    <label for="fecha_inicial"><b>Visita Desde:</b></label><br/>
-                                    <?php   
-                                        $fecha_minima_val = date('Y-m-j');
-                                        $nuevafecha = strtotime ( '+0 day' , strtotime ( $fecha_minima_val ) ) ;
-                                        $nuevafecha = date ( 'Y-m-d' , $nuevafecha );
-                                    ?>
-                                    <input type="date" name="fecha_inicial" class="form-control" id="fecha_inicial" onchange="ValidaVigencias(<?php echo $u_id;?>);" min="<?php echo $nuevafecha;?>"/>
-                                </div>
-                                <div class="col-md-2 col-lg-2">
-                                    <label for="fecha_final"><b>Hasta:</b></label><br/>
-                                    <input type="date" name="fecha_final" class="form-control" id="fecha_final" onchange="ValidaVigenciasFin(<?php echo $u_id;?>);" min="<?php echo $nuevafecha;?>"/>                                
-                                </div>
-                                <br/>
-                                <br/>                                                        
-                                <br />   
-                                <br /> 
-                                <br />
-                                <br />                               
-                                <div class="container" class="col-md-12 col-lg-12">
-                                    <div class="col-md-7 col-lg-7 bg-info text-white text-center">
-                                        <label>DATOS DE LOS VISITANTES</label>
-                                            <input type="button" class="btn btn-warning" name="agregar" id="agregar" onclick="agregarFila(<?php $cont_click = 0; echo $cont_click=$cont_click+1?>);" value="+ Agregar Visitante" /> 
-                                    </div>
-                                </div>
-                                <?php 
-                                    echo ("<div class=\"maintable\">
-                                        <table class=\"sortable\"id=\"tbdoctor\"cellspacing=\0;>
-                                        <body>");
-                                    echo ("<tr>");       
-                                    echo ("<div class=\"col-md-2 col-lg-2\">");
-                                    echo ("<label for=\"usuario_id\">Nombre<label>");
-                                    echo ("<input type=\"usuario_id\" name=\"usuario_id\" placeholder=\"Nombre\" class=\"form-control\" value=\"".$_SESSION['nombre']."\" id=\"usuario_id\" readonly /></div>");
-                                    echo ("<div class=\"col-md-2 col-lg-2\">");
-                                    echo ("<label for=\"usuario_id\">IMSS/Gastos MM<label>");
-                                    echo ("<input type=\"seguro\" name=\"seguro\" placeholder=\"IMSS-Gastos MM\" class=\"form-control\" value=\"".$_SESSION['seguro']."\" id=\"seguro\" readonly/></div>");
-                                    echo ("<div class=\"col-md-2 col-lg-2\">");
-                                    echo ("<label for=\"usuario_id\">INE<label>");
-                                    echo ("<input type=\"ine\" name=\"ine\" placeholder=\"INE\" class=\"form-control\" value=\"".$ine."\" id=\"ine\" readonly /></div><br/>");
-                                    echo ("</tr>");    
-                                    echo ("</br>");    
-                                    echo ("</br>"); 
-                                    echo ("</br>");         
-                                    echo("</body></table></div> <br/>");
-                                ?>
-                                <div class="container" class="col-md-10 col-lg-10">
-                                    <div class="col-md-7 col-lg-7 bg-info text-white text-center">
-                                        <label>DATOS DEL VEHÍCULO</label>
-                                    </div>                                        
-                                    <br/>
-                                </div> 
-                                <div class="col-md-2 col-lg-2">     
-                                    <label for="licencia_id">Licencia: </label>                           
-                                    <input type="licencia_id" name="licencia_id" placeholder="Licencia" value="<?php echo $licencia;?>" class="form-control" id="licencia_id" readonly />
-                                </div>
-                                <div class="col-md-1 col-lg-1"> 
-                                </div>
-                                <div id="content" class="col-lg-3">
-                                    <label for="placas">Placas: </label>
-                                    <span class="input-group-btn" >
-                                        <div class="input-group">                            
-                                            <?php 
-                                                $placastop = $_GET['placas'];
-                                                if ($placastop == ""){
-                                                    $nomtop = "0";
-                                                    $placastop = "Seleccione un vehículo...";
-                                                }
-
-                                                echo ("<select name=\"placas\" id=\"placas\" class=\"form-control\" onchange=\"ShowSelected();\" > ");
-                                                echo ("<option value=$nomtop>$placastop</option>");
-
-                                                $result_pl = $mysqli->query("SELECT veh_id, placas FROM arg_vehiculos WHERE org_id = ".$_SESSION['org_id']);
-                                                while( $row = $result_pl ->fetch_array(MYSQLI_ASSOC)) {
-                                                    $nombre =($row["placas"]);
-                                                    $nomenclatura = $row["veh_id"];
-                                                    echo ("<option value=$nomenclatura>$nombre</option>");
-                                                }          
-                                                echo ("</select><br /><br />");
-                                            ?>                 
-                                            <a href='' name="idsele" class="btn btn-primary" data-toggle="modal" data-target="#ModalVeh"  class="sepV_a" title="Nuevo vehículo">+ </a>
-                                        </div>
-                                    </span>
-                                </div>
-                                <div class="col-md-11 col-lg-11 derecha" id="placas_dat"></div>
-                                <br /> <br /> <br /><br />
-                                <div class="container" class="col-md-10 col-lg-10">
-                                    <div class="col-md-7 col-lg-7 bg-info text-white text-center">
-                                        <label>LISTA HERRAMIENTAS</label>
-                                        <input type="botton" class="btn btn-warning" name="agregar_herr" id="agregar_herr" onclick="agregarFilaHerr();" value="+ Agregar Herramienta" readonly />
-                                    </div>       
-                                    <br />
-                                    <br /> 
-                                </div>
-                                <br/> 
-                                <div class="container" class="col-md-5 col-lg-5">                                   
-                                    <div class="col-md-2 col-lg-2"> 
-                                        <input name="cantidad0" id="cantidad0" placeholder="Cantidad" class = "form-control" value="" enabled />                                             
-                                    </div>
-                                    <div class="col-md-1 col-lg-1"> 
-                                    </div>
-                                    <div class="col-md-3 col-lg-3">
-                                        <span class="input-group-btn" >
-                                            <div class="input-group">                            	
-                                                <?php 
-                                                    $herrtop = $_GET['herramientas'];
-                                                    if ($herrtop == "")
-                                                        $herrtop = "Herramientas...";
-
-                                                    echo ("<select name=\"busqueda_herr0\" id=\"busqueda_herr0\" class=\"form-control\" onchange=\"Showherr();\" > ");
-                                                    echo ("<option value=$nomtop>$herrtop</option>");   
-
-                                                    $result_herr = $mysqli->query("SELECT herr_id, nombre FROM arg_herramientas WHERE org_id =".$_SESSION['org_id']." AND activo = 1");
-                                                    while( $row = $result_herr ->fetch_array(MYSQLI_ASSOC)) {
-                                                        $nombre =($row["nombre"]);
-                                                        $nomenclatura = $row["herr_id"];                                              
-                                                        echo ("<option value=$nomenclatura>$nombre</option>");
-                                                    }          
-
-                                                    echo ("</select><br/>");
-                                                ?>
-                                                <a href='' name="herr" class="btn btn-primary" data-toggle="modal" data-target="#Modalherr"  class="sepV_a" title="Nueva Herramienta">+ </a>
-                                            </div>
-                                        </span>
-                                    </div>    
-                                </div> 
-                                <br/>
-                                <div class="container-fluid">                                
-                                    <?php 
-                                        echo ("<div class=\"maintable\">
-                                                <table class=\"sortable\"id=\"tbherr\"cellspacing=\0;>
-                                                <thead>
-                                                </thead>
-                                                <body>"); 
-                                        echo ("<tr>");
-                                        echo ("</tr>"); 
-                                        echo("</body></table></div> ");
-                                        echo ("</br>");
-                                    ?>
-                                </div>
+                                </span>
                             </div>
-                        </fieldset> 
-
-                        <div class="container">
-                            <div class="col-md-6 col-lg-6">   
-                                <br/>
-                                <input type="submit" class="btn btn-primary" name="visita" id="visita" value="Registrar Visita" />                            
-                            </div>
-                        </div>  
-                    </form>
+                        </div>    
+                    </div> 
+                    <br/>
+                    <div class="container-fluid">                                
+                        <?php 
+                            echo ("<div class=\"maintable\">
+                                <table class=\"sortable\"id=\"tbherr\"cellspacing=\0;>
+                                <thead>
+                                </thead>
+                                <body>"); 
+                            echo ("<tr>"); 
+                            echo ("</tr>"); 
+                            echo("</body></table></div> ");
+                            echo ("</br>");
+                        ?>
+                    </div> 
                 </div>
-            </div>                                
-        <?php }      
-    } 
+            </div>
+            <div class="container">
+                    <div class="col-md-6 col-lg-6">   
+                    <br/>
+                    <input type="submit" class="btn btn-primary" name="visita" id="visita" value="Registrar Visita" />                            
+                </div>
+            </div>                                 
+            <?php  	
+            }
+            ?>  
+        </div> 
+
+    </fieldset>  
+</form> 
+</div>
+</div>           
+<?php       
+    }
 ?>
 <script type="text/javascript" src="js/jquery.min.js"></script>
