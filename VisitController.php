@@ -20,20 +20,19 @@ switch ($action) {
         $visitante = new VisitRepository($mysqli);
 
         try {
+            $relativePath = '/upload/visitantes/';
+            $targetPath = __DIR__ . $relativePath;
 
-            $rutaDestino = __DIR__ . '/upload/visitantes/';
-
-            if (!is_dir($rutaDestino)) {
-                mkdir($rutaDestino, 0777, true);
+            if (!is_dir($targetPath)) {
+                mkdir($targetPath, 0777, true);
             }
 
-            $archivoIne = '';
-            $archivoNss = '';
+            $fileIne = '';
+            $fileNss = '';
 
             $inePathFile = '';
             $nssPathFile = '';
 
-            // Guardar INE
             if (
                 isset($_FILES['archivo_ine']) &&
                 $_FILES['archivo_ine']['error'] === UPLOAD_ERR_OK
@@ -44,8 +43,8 @@ switch ($action) {
                     PATHINFO_EXTENSION
                 );
 
-                $archivoIne = uniqid('ine_') . '.' . $extension;
-                $inePathFile = $rutaDestino . $archivoIne;
+                $fileIne = uniqid('ine_') . '.' . $extension;
+                $inePathFile = $targetPath . $fileIne;
 
                 move_uploaded_file(
                     $_FILES['archivo_ine']['tmp_name'],
@@ -53,7 +52,6 @@ switch ($action) {
                 );
             }
 
-            // Guardar NSS
             if (
                 isset($_FILES['archivo_nss']) &&
                 $_FILES['archivo_nss']['error'] === UPLOAD_ERR_OK
@@ -64,8 +62,8 @@ switch ($action) {
                     PATHINFO_EXTENSION
                 );
 
-                $archivoNss = uniqid('nss_') . '.' . $extension;
-                $nssPathFile = $rutaDestino . $archivoNss;
+                $fileNss = uniqid('nss_') . '.' . $extension;
+                $nssPathFile = $targetPath . $fileNss;
 
                 move_uploaded_file(
                     $_FILES['archivo_nss']['tmp_name'],
@@ -82,8 +80,8 @@ switch ($action) {
                     nss: $_POST['nss'],
                     archivo_nombre_ine: $_POST['archivo_nombre_ine'],
                     archivo_nombre_nss: $_POST['archivo_nombre_nss'],
-                    archivo_path_ine: $inePathFile,
-                    archivo_path_nss: $nssPathFile,
+                    archivo_path_ine: $relativePath . $fileIne,
+                    archivo_path_nss: $relativePath . $fileNss,
                     fecha_registro: ''
                 )
             );
