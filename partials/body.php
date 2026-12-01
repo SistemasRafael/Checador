@@ -19,6 +19,47 @@ $trn_id_rel = $_POST['trn_id'] ?? '';
 date_default_timezone_set('America/Phoenix');
 Env::load(dirname(__DIR__) . '/.env');
 
+function paintVisitGroup(mysqli $mysqli, int $folioVisita): string {
+    $visitService = new VisitService(new VisitRepository($mysqli));
+    $visits = $visitService->GetByFolioVisita($folioVisita);
+
+    $html_visita_grupal = "
+        <table class='table table-bordered' id='group-visit'>
+            <thead>
+                <tr class='bg-info'>
+                    <th scope='col'>Nombre</th>
+                    <th scope='col'>INE</th>
+                    <th scope='col'>NSS</th>
+                    <th scope='col'>Archivo INE</th>
+                    <th scope='col'>Archivo NSS</th>
+                </tr>
+            </thead>
+            <tbody>
+    ";
+
+    foreach ($visits as $visit) {
+        $pathImageIne = Env::get('APP_URL') . $visit->archivo_path_ine;
+        $pathImageNss = Env::get('APP_URL') . $visit->archivo_path_nss;
+
+        $html_visita_grupal .= "
+            <tr>
+                <td>{$visit->nombre_completo}</td>
+                <td>{$visit->ine}</td>
+                <td>{$visit->nss}</td>
+                <td class='text-center'><button type='button' class='btn btn-success btnVerIneImagen' data-imagen='{$pathImageIne}'>Ver</button></td>
+                <td class='text-center'><button type='button' class='btn btn-success btnVerNssImagen' data-imagen='{$pathImageNss}'>Ver</button></td>
+            </tr>
+        ";
+    }
+
+    $html_visita_grupal .= "
+            </tbody>
+        </table>
+    ";
+
+    return $html_visita_grupal;
+}
+
 function enviar(string $atiende_correo, 
                 string $folio, 
                 string $proveedor,
@@ -83,10 +124,15 @@ if(isset($_POST['subir_poliza'])) {
 
 if ($trn_id_rel <> '' || $trn_id_rel > 0) {
     $mysqli -> set_charset("utf8");
-    $datos_v = $mysqli->query("SELECT arg_actividad.nombre 
+    $actividades = [];
+    $datos_v = $mysqli->query("SELECT arg_actividad.nombre, arg_actividad.act_id
                                 FROM arg_entradas_actividad 
                                 LEFT JOIN arg_actividad ON arg_actividad.act_id = arg_entradas_actividad.act_id
                                 WHERE trn_id_rel = ".$trn_id_rel) or die(mysqli_error($mysqli)); 
+    while ($actividad = $datos_v->fetch_assoc()) {
+        $actividades[] = $actividad;
+    }
+    $visitPurpose = (int)($actividades[0]['act_id'] ?? 0);
 
     $datos_e = $mysqli->query("SELECT 
                                     folio, 
@@ -102,6 +148,7 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
                                 LEFT JOIN arg_usuarios ON arg_usuarios.u_id = arg_entradas.usuario_id
                                 WHERE trn_id = ".$trn_id_rel) or die(mysqli_error($mysqli));
     $entrada = $datos_e->fetch_assoc();
+    $folioVisita = $entrada['folio'];
 
     $datos_areas = $mysqli->query("SELECT
                                         ear.area_id, 
@@ -151,7 +198,11 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
                                         arg_herramientas.marca
                                     FROM `arg_entradas_herramientas` 
                                     LEFT JOIN arg_herramientas ON arg_herramientas.herr_id = arg_entradas_herramientas.herr_id
-                                    WHERE trn_id_rel = ".$trn_id_rel) or die(mysqli_error($mysqli));       
+                                    WHERE trn_id_rel = ".$trn_id_rel) or die(mysqli_error($mysqli));  
+    $html_visita_grupal = "";
+    if ($visitPurpose === ActividadEnum::VisitaGrupal->value) {
+        $html_visita_grupal = paintVisitGroup($mysqli, (int)$folioVisita);
+    }
 ?>
     <div class="container">
         <h3><?php echo ("Folio Visita: ".$entrada['folio']); ?></h3>
@@ -178,13 +229,13 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
             $html_m = "<table class='table table-bordered' id='motivos'>
                         <thead>
                         <tr class='bg-info'>            
-                            <th scope='col'>Motivos de la Visita</th>
+                            <th scope='col'>Motivos de la Visita2</th>
                         </tr>
                     </thead>
                     <tbody>
                     <td>";
             
-            while ($fila = $datos_v->fetch_assoc()) {
+            foreach ($actividades as $fila) {
                 $html_m.="<a>".$fila['nombre'].", "."</a>";
             }
 
@@ -258,6 +309,7 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
 
             echo ("$html_en");
             echo ("$html_m");
+            echo ("$html_visita_grupal");
             echo ("$html_c");
             echo ("$html_v");
             echo ("$html_veh");
@@ -297,6 +349,14 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
     var count_click4 = 0;
     var count_click5 = 0;
     var visitantes = [];
+
+    $(document).on('click', '.btnVerIneImagen, .btnVerNssImagen', function () {
+        let rutaImagen = $(this).data('imagen');
+        $('#modalImage').attr('src', rutaImagen);
+        $('#ModalImagen').removeClass('fade');
+        $('#ModalImagen').modal('show');
+    });
+
 
     document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('#AddVisitors input').forEach(control => {
@@ -1005,6 +1065,24 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
         </div>
     </div>
 </div>
+<div class="modal fade" id="ModalImagen" tabindex="-1" role="dialog" aria-labelledby="exampleModalLabel" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="exampleModalLabel">INE</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <img id="modalImage" src="" class="img-rounded" alt="INE" width="100%"> 
+            </div>
+            <div class="modal-footer">        
+                <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>     
+            </div>  
+        </div>
+    </div>
+</div>
 <div class="modal fade bd-example-modal-lg" id="AddVisitors" tabindex="-1" role="dialog" aria-labelledby="myLargeModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
@@ -1095,7 +1173,7 @@ if ($trn_id_rel <> '' || $trn_id_rel > 0) {
                 </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancelar</button>
+                <button type="button" class="btn btn-success" data-dismiss="modal">Finalizar</button>
             </div>
         </div>
     </div>
@@ -1371,51 +1449,10 @@ if (isset($_POST['visita'])) {
                                         WHERE trn_id_rel = ".$trn_id) or die(mysqli_error($mysqli)); 
         $html_visita_grupal = "";                             
         if (!empty($visitGroup) && $visitPurpose === ActividadEnum::VisitaGrupal->value) {
-            $visitaGrupalIds = array_map(
-                fn($item) => (int)$item['visita_grupal_id'],
-                $visitGroup
-            );
-
-            $visitService = new VisitService(
-                new VisitRepository($mysqli)
-            );
-
-            $visitService->UpdateMultiFolioVisita(
-                $visitaGrupalIds,
-                (int)$folioVisita
-            );
-
-            $visits = $visitService->GetByFolioVisita(
-                (int)$folioVisita
-            );
-
-            $html_visita_grupal = "
-                <table class='table table-bordered' id='group-visit'>
-                    <thead>
-                        <tr class='bg-info'>
-                            <th scope='col'>Nombre</th>
-                            <th scope='col'>INE</th>
-                            <th scope='col'>NSS</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-            ";
-
-            foreach ($visits as $visit) {
-
-                $html_visita_grupal .= "
-                    <tr>
-                        <td>{$visit->nombre_completo}</td>
-                        <td>{$visit->ine}</td>
-                        <td>{$visit->nss}</td>
-                    </tr>
-                ";
-            }
-
-            $html_visita_grupal .= "
-                    </tbody>
-                </table>
-            ";
+            $visitaGrupalIds = array_map(fn($item) => (int)$item['visita_grupal_id'], $visitGroup);
+            $visitService = new VisitService(new VisitRepository($mysqli));
+            $visitService->UpdateMultiFolioVisita($visitaGrupalIds, (int)$folioVisita);
+            $html_visita_grupal = paintVisitGroup($mysqli, (int)$folioVisita);
         }
 ?>
         <div class="container">
