@@ -109,7 +109,7 @@ if(($_SESSION['LoggedIn']) <> ''){
                                      	AND u_id = ".$u_id_firmado
                               ) or die(mysqli_error($mysqli));
     $otros_prov_adm = $otros_prov_admin ->fetch_array(MYSQLI_ASSOC);
-    $org_admin = $otros_prov_adm['administrador']; 
+    $org_admin = $otros_prov_adm['administrador'] ?? 0; 
     
   if ($u_id == $u_id_firmado || $u_id_firmado == $org_admin || $org_admin == 1)
   {
