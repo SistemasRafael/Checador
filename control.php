@@ -1,6 +1,6 @@
 <?php
-include "config/config.php";
 header("Content-Type: text/html; charset=utf-8");
+include "config/config.php";
 
 $usr = $_POST["usuario"];
 $passw = $_POST["clave"];
@@ -22,8 +22,6 @@ else {
     $existe_extu = $existe_ext->fetch_array(MYSQLI_ASSOC);
     $cuenta_activa      = $existe_extu['activo'];
     if ($existe_extu <> '' && $cuenta_activa == 1){
-        session_start();
-
         $_SESSION["LoggedIn"] = 1;
         $_SESSION["user"] = $usr;
         $_SESSION["autentica"] = "SIP";  

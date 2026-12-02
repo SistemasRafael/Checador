@@ -1,6 +1,6 @@
-<link href="vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-<link href="vendor/font-awesome/css/font-awesome.min.css" rel="stylesheet" type="text/css">
-<link href="vendor/datatables/dataTables.bootstrap4.css" rel="stylesheet">   
+<link href="assets/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+<link href="assets/font-awesome/css/font-awesome.min.css" rel="stylesheet" type="text/css">
+<link href="assets/datatables/dataTables.bootstrap4.css" rel="stylesheet">   
 <script>
   function redireccion($trn_id) {
     var trn_id = $trn_id;
